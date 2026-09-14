@@ -12,6 +12,7 @@ Abaixo estão os links rápidos para todas as especificações e decisões técn
 - [[05 - Decisões Arquiteturais (ADRs)]]
 - [[03 - API e Serviços]]
 - [[09 - Autenticação e Controle de Acesso]]
+- [[11 - Interfaces e Hospedagem]]
 
 ## 💾 Banco de Dados
 - [[02 - Banco de Dados]]
