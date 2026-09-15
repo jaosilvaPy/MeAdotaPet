@@ -21,3 +21,6 @@ Abaixo estão os links rápidos para todas as especificações e decisões técn
 ## 🛡️ Qualidade e Segurança
 - [[06 - Segurança e Privacidade]]
 - [[10 - Testes e Casos Extremos]]
+
+## 📝 Pendências de Desenvolvimento
+- [[01 - Integração Google Forms com Supabase]]

@@ -12,3 +12,9 @@ Comunicação passiva nos seguintes momentos-chave:
 - **Aprovado pelo Backend**: Agendamento de entrevista online.
 - **Recusado (Background Check)**: Mensagem neutra (ex: "Perfil não compatível com nossas diretrizes.").
 - **Decisão Final**: Concretização ou recusa pós-entrevista.
+
+## 3. Ingestão de Dados via Google Forms (Webhook/Apps Script)
+A coleta dos dados do público ocorre no Google Forms. Para transportá-los para o nosso banco em tempo real:
+- **Disparo**: Um gatilho `onSubmit` roda um código em Google Apps Script anexado à planilha de respostas.
+- **Processamento**: O script formata os dados capturados e efetua uma requisição HTTP POST (Webhook).
+- **Destino**: A API REST nativa do Supabase recebe o POST, validando as chaves de acesso, inserindo o registro nas tabelas e disparando atualizações para o Painel Desktop da Equipe.
