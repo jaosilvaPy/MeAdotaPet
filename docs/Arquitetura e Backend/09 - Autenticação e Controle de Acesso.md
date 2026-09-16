@@ -20,7 +20,7 @@ Em versões anteriores do planejamento, considerou-se o uso de *Magic Link* gera
 
 ## 3. Controle de Papéis (RBAC) e Políticas (RLS)
 
-1. **Camada Pública (Adotante):** O formulário web (Vercel) utiliza a chave anônima apenas para **inserir (INSERT)** registros no banco e fazer **upload (POST)** do PDF no Storage. É terminantemente proibido pela política RLS listar ou ler dados.
+1. **Camada Pública (Adotante):** O formulário web (Vercel) utiliza a chave anônima apenas para **inserir (INSERT)** registros no banco. É terminantemente proibido pela política RLS listar ou ler dados.
 2. **Camada Administrativa (Gestores):**
    * O funcionário abre o `.exe` e faz login.
    * O Supabase emite uma sessão (JWT) com os metadados do usuário.

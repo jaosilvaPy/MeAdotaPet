@@ -6,7 +6,6 @@ Este documento mapeia o caminho que cada tipo de usuário faz dentro do sistema.
 1. Acessa o site da ONG e escolhe um animal disponível.
 2. Preenche o formulário dinâmico com dados de contato e de perfil.
 3. Aceita obrigatoriamente os termos de uso (Consentimento Expresso LGPD).
-4. Anexa o PDF de Antecedentes Criminais gerado no site da Polícia Federal.
 5. Submete a requisição e recebe a notificação inicial "Em Análise".
 6. Aguarda o processamento do Backend:
    * **Se aprovado no *background check*:** Recebe link ou contato para agendar entrevista online com a ONG.

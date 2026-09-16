@@ -2,11 +2,8 @@
 
 **ADR-01: Por que escolhemos o Supabase ao invés do Firebase?**
 * **Contexto:** Precisávamos de um banco de dados relacional robusto para manter o histórico de entidades e relacionar os Animais para Adoção com os Perfis dos Interessados de forma complexa, o que é mais difícil em bancos NoSQL como o Firebase. 
-* **Decisão:** Optamos pelo Supabase por oferecer PostgreSQL puro (banco relacional) com as mesmas facilidades de Backend-as-a-Service (BaaS) do Firebase, além de ter ferramentas nativas de Storage para os PDFs da Polícia Federal e controle refinado de permissões (Row Level Security).
+* **Decisão:** Optamos pelo Supabase por oferecer PostgreSQL puro (banco relacional) com as mesmas facilidades de Backend-as-a-Service (BaaS) do Firebase e controle refinado de permissões (Row Level Security).
 
-**ADR-02: Por que optamos por ler o PDF da Polícia Federal em vez de buscar uma API de terceiros?**
-* **Contexto:** Não existem APIs públicas, abertas e gratuitas da Polícia Federal que permitam que nosso sistema de terceiros consulte antecedentes criminais diretamente via CPF.
-* **Decisão:** Desenvolver uma rotina no back-end que extrai o texto do documento oficial submetido pelo usuário, garantindo a validação ao buscar por "NADA CONSTA" e o código autenticador, contornando a ausência da API de forma gratuita e legal (desde que seguindo o descarte imediato pela LGPD).
 
 
 **ADR-03: Por que dividimos as interfaces entre Público e Desktop (.exe) em vez de um painel Web unificado?**

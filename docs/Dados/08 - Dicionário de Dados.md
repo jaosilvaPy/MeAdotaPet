@@ -24,8 +24,6 @@ Catálogo de pets da ONG.
 Tabela restrita e isolada para auditoria do background check.
 * `id`: UUID (Primary Key)
 * `perfil_id`: Relação (Foreign Key para Perfil do Interessado)
-* `status_antecedentes`: Boolean ou Enum (Aprovado/Reprovado/Falha)
-* `codigo_validacao_pf`: Text (Extraído do PDF para eventual auditoria legal)
 * `data_verificacao`: Timestamp
 * `consentimento_lgpd`: Boolean (True obrigatório)
 

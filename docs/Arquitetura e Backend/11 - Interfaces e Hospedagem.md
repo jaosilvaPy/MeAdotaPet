@@ -16,6 +16,5 @@ Para manter o custo de infraestrutura da ONG estritamente em **zero**, o sistema
 * **Responsabilidade:** 
 * Autenticação via Supabase Auth (Magic Link ou Email/Senha). 
 * Consumo da API do Supabase para listar solicitações pendentes. 
-* Exibição do "semáforo" de segurança do *background check* (resultado da leitura do PDF). 
 * Aprovação ou reprovação manual dos perfis. 
 * **Vantagem de Segurança:** Por ser um `.exe` fechado e distribuído internamente, reduz a superfície de ataque que um painel web aberto na internet sofreria, além de não expor as rotas administrativas para *scanners* web.

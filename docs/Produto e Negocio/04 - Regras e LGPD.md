@@ -7,8 +7,6 @@
 
 ## 2. Regras de Triagem e Adoção (Business Rules)
 * **Pré-requisitos do Adotante:** É necessário atingir a maioridade e preencher todos os campos obrigatórios do formulário (ex: confirmação de residência fixa e ciência sobre telas de proteção).
-* **Validação de Antecedentes (Background Check):**
-  * O sistema faz uma checagem buscando o termo "NADA CONSTA" no PDF da certidão da Polícia Federal enviado no formulário.
   * A ausência dessa validação ou a falha na leitura do arquivo faz com que o sistema recomende
   análise manual do funcionário(deixando esse perfil de adotante em destaque para agilidade nas resolução da pendencia)
   * *Validade do Documento:* A certidão deve estar dentro do prazo de validade legal. Em caso de falha técnica (ex: PDF ilegível), o sistema solicita análise manual e deixa em pendência.
@@ -22,5 +20,5 @@ O ciclo de vida dos dados dos interessados segue regras rígidas:
 * **Consentimento Prévio Expresso:** O interessado é bloqueado de enviar o formulário se não assinalar o *checkbox* de autorização para o tratamento e análise de dados.
 
 ## 4. Direitos do Titular e Comunicação
-* **Sigilo e Respostas Neutras:** É estritamente proibido divulgar as razões exatas da recusa ao adotante (especialmente em relação à checagem de antecedentes). Devem ser utilizadas mensagens de recusa padronizadas.
+* **Sigilo e Respostas Neutras:** É estritamente proibido divulgar as razões exatas da recusa ao adotante. Devem ser utilizadas mensagens de recusa padronizadas.
 * **Direito ao Esquecimento:** Como não há um portal do adotante, se o interessado solicitar a exclusão de seus dados, os administradores deverão ter uma função no painel interno para buscar e excluir o perfil, respeitando a LGPD.
