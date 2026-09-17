@@ -24,3 +24,6 @@ Abaixo estão os links rápidos para todas as especificações e decisões técn
 
 ## 📝 Pendências de Desenvolvimento
 - [[01 - Integração Google Forms com Supabase]]
+
+## 📅 Planejamento e Sprints
+- [[13 - Cronograma de Sprints]]
