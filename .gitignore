@@ -1,2 +1,28 @@
-﻿desktop/venv/
+﻿# Arquivos de Dependências
+node_modules/
+
+# Chaves e Variáveis de Ambiente (CRÍTICO)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Builds e Distribuição
+build/
+dist/
+out/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Arquivos do Sistema Operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python (Caso tenha sobrado do seu gitignore anterior)
+venv/
 __pycache__/
