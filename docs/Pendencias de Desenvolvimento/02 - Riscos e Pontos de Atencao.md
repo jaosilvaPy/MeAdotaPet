@@ -23,6 +23,6 @@ Durante a análise arquitetural e o planejamento *End-to-End* das Sprints, foram
 
 ## 4. Segurança Local e Cache (LGPD)
 * **Contexto:** Manuseio de dados sensíveis dos adotantes na máquina local da ONG.
-* **Risco:** O sistema Desktop salvar *caches* indevidos ou manter PDFs gerados de perfis recusados perdidos no HD da ONG.
+* **Risco:** O sistema Desktop salvar *caches* indevidos ou manter relatórios locais e dados sensíveis de perfis recusados perdidos no HD da ONG.
 * **Mitigação:** 
   * Auditoria do sistema na Sprint 4 para garantir que os relatórios sejam deletados do disco local após a leitura ou expurgados automaticamente.

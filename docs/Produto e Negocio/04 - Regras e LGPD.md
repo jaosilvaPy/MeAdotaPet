@@ -7,13 +7,11 @@
 
 ## 2. Regras de Triagem e Adoção (Business Rules)
 * **Pré-requisitos do Adotante:** É necessário atingir a maioridade e preencher todos os campos obrigatórios do formulário (ex: confirmação de residência fixa e ciência sobre telas de proteção).
-  * A ausência dessa validação ou a falha na leitura do arquivo faz com que o sistema recomende
-  análise manual do funcionário(deixando esse perfil de adotante em destaque para agilidade nas resolução da pendencia)
-  * *Validade do Documento:* A certidão deve estar dentro do prazo de validade legal. Em caso de falha técnica (ex: PDF ilegível), o sistema solicita análise manual e deixa em pendência.
+
 
 ## 3. Política de Retenção e Minimização (LGPD)
 O ciclo de vida dos dados dos interessados segue regras rígidas:
-* **PDF de Antecedentes Criminais:** Fica retido temporariamente em um *bucket* privado e seguro no Supabase. Assim que um funcionário abre o aplicativo Desktop (Painel da ONG) e o sistema realiza a leitura/extração do status, o arquivo é **excluído imediatamente**. O documento é mantido apenas pelo tempo estritamente necessário para processamento.
+
 * **Metadados e Respostas do Formulário:**
   * **Candidatos Reprovados:** Os dados são mantidos por um período curto (ex: 6 meses) para evitar submissões repetidas, sendo anonimizados ou apagados em seguida.
   * **Candidatos Aprovados/Adotantes:** Os dados de contato e o formulário são retidos a longo prazo para o acompanhamento pós-adoção (Base Legal: Execução de contrato e Legítimo Interesse).

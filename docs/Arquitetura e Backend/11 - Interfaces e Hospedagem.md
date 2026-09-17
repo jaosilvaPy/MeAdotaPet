@@ -8,7 +8,7 @@ Para manter o custo de infraestrutura da ONG estritamente em **zero**, o sistema
 * **Plataforma:** Formulário Online (Google Forms). 
 * **Hospedagem:** Infraestrutura do Google. 
 * **Domínio:** Link padrão do Google Forms. 
-* **Responsabilidade:** Exibir catálogo de animais disponíveis, coletar os dados do formulário e possivelmente receber o upload de documentos necessários, delegando o processamento posterior à integração ou processo manual da equipe. Por enquanto, será mantido no Google Forms por ser mais conhecido e confiável para a ONG.
+* **Responsabilidade:** Exibir catálogo de animais disponíveis e coletar os dados do formulário, delegando o processamento posterior à integração ou processo manual da equipe. Por enquanto, será mantido no Google Forms por ser mais conhecido e confiável para a ONG.
 ## 2. Interface da Equipe (Gestão da ONG) 
 * **Plataforma:** Aplicativo Desktop (Windows `.exe`).
 * * **Tecnologia Sugerida:** Python com bibliotecas de interface gráfica (ex: CustomTkinter, PyQt ou Flet) compilado via PyInstaller. 
