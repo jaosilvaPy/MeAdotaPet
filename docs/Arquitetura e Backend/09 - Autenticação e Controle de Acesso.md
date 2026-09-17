@@ -4,7 +4,7 @@
 
 O sistema utilizará **Supabase Auth** como provedor de identidade **exclusivamente para a equipe da ONG** (funcionários, administradores e voluntários). 
 
-Como o sistema **não possui contas para adotantes** (eles interagem apenas por um formulário público via web), a autenticação restringe-se ao aplicativo administrativo (Desktop).
+Como o sistema **não possui contas para adotantes** (eles interagem apenas por um formulário público via Google Forms), a autenticação restringe-se ao aplicativo administrativo (Desktop).
 
 |Perfil|Método|Justificativa|
 |---|---|---|
@@ -20,7 +20,7 @@ Em versões anteriores do planejamento, considerou-se o uso de *Magic Link* gera
 
 ## 3. Controle de Papéis (RBAC) e Políticas (RLS)
 
-1. **Camada Pública (Adotante):** O formulário web (Vercel) utiliza a chave anônima apenas para **inserir (INSERT)** registros no banco. É terminantemente proibido pela política RLS listar ou ler dados.
+1. **Camada Pública (Adotante):** O script do formulário (Google Forms via Apps Script) utiliza a chave anônima apenas para **inserir (INSERT)** registros no banco. É terminantemente proibido pela política RLS listar ou ler dados.
 2. **Camada Administrativa (Gestores):**
    * O funcionário abre o `.exe` e faz login.
    * O Supabase emite uma sessão (JWT) com os metadados do usuário.
