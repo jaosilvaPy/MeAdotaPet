@@ -32,6 +32,15 @@
 ### Tem quintal ou área externa?
 - [ ] Sim
 - [ ] Não
+### O animal viverá preso/amarrado ou restrito exclusivamente a um canil?
+- [ ] Não, terá livre acesso à casa e/ou quintal
+- [ ] Sim, ficará preso/amarrado por algumas horas do dia
+- [ ] Sim, ficará sempre preso/amarrado ou confinado ao canil
+### Onde o animal vai dormir?
+- [ ] Dentro de casa
+- [ ] Em área externa coberta e protegida
+- [ ] No quintal, sem proteção contra o clima
+*(red flags de bem-estar animal — risco de confinamento e abrigo noturno inseguro — sinalizados como pontos críticos do formulário original que precisam ser mantidos)*
 
 ## 3. Convívio Familiar
 ### Quantas pessoas moram com você e todas estão de acordo com a adoção?
@@ -55,6 +64,11 @@
 ### Tem veículo ou outro meio de levar o animal ao veterinário rapidamente em uma emergência?
 - [ ] Sim
 - [ ] Não
+### Como serão os passeios do animal?
+- [ ] Sempre acompanhado e com guia
+- [ ] Ficará em quintal/área fechada, sem sair sozinho à rua
+- [ ] Terá acesso livre à rua para passear/voltar sozinho
+*(red flag — risco de atropelamento/acidente por acesso desacompanhado à rua, sinalizado como ponto crítico do formulário original)*
 
 ## 6. Sobre a Adoção Desejada
 ### Que tipo de animal você quer adotar?
@@ -81,6 +95,11 @@
 - [ ] Não
 
 ## 8. Triagem Qualitativa
+### Se o animal fosse diagnosticado com uma doença grave e de tratamento longo (ex: Leishmaniose/Calazar, Cinomose), o que você faria?
+- [ ] Faria o tratamento até o fim
+- [ ] Buscaria ajuda da ONG para conseguir tratar
+- [ ] Não teria condições financeiras e devolveria para a ONG
+- [ ] Não saberia o que fazer
 ### Por que você quer adotar um animal agora?
 ### Se o animal tivesse um comportamento inesperado (ex: destruísse algo) ou ficasse doente com um tratamento caro, como você agiria?
 *(2 perguntas abertas — substituem os 18 checkboxes de "circunstâncias de devolução" e as perguntas sobre doenças específicas do formulário original)*

@@ -26,10 +26,18 @@
 ### Sua residência é segura contra fuga do animal? (telas de proteção, portão ou muro fechado)
 - [ ] Sim
 - [ ] Não
-*(confirma ciência sobre telas de proteção — exigida em Regras e LGPD.md; substitui ~6 perguntas detalhadas do formulário original sobre tipo de portão/piso do quintal)*
+
 ### Tem quintal ou área externa?
 - [ ] Sim
 - [ ] Não
+### O animal viverá preso/amarrado ou restrito exclusivamente a um canil?
+- [ ] Não, terá livre acesso à casa e/ou quintal
+- [ ] Sim, ficará preso/amarrado por algumas horas do dia
+- [ ] Sim, ficará sempre preso/amarrado ou confinado ao canil
+### Onde o animal vai dormir?
+- [ ] Dentro de casa
+- [ ] Em área externa coberta e protegida
+- [ ] No quintal, sem proteção contra o clima
 
 ## 3. Convívio Familiar
 ### Quantas pessoas moram com você e todas estão de acordo com a adoção?
@@ -53,6 +61,10 @@
 ### Tem veículo ou outro meio de levar o animal ao veterinário rapidamente em uma emergência?
 - [ ] Sim
 - [ ] Não
+### Como serão os passeios do animal?
+- [ ] Sempre acompanhado e com guia
+- [ ] Ficará em quintal/área fechada, sem sair sozinho à rua
+- [ ] Terá acesso livre à rua para passear/voltar sozinho
 
 ## 6. Sobre a Adoção Desejada
 ### Que tipo de animal você quer adotar?
@@ -95,7 +107,11 @@
 - [ ] Faria o tratamento dentro do que consigo pagar no momento
 - [ ] Buscaria ajuda da ONG ou doaria o animal para alguém que possa tratá-lo
 - [ ] Não teria condições de arcar com o tratamento
-*(3 perguntas de múltipla escolha, cada opção com peso atribuível para compor um score de responsabilidade — substituem as 2 perguntas abertas da seção 8 do `12 - Formulário Simplificado.md` e os 18 checkboxes de "circunstâncias de devolução" do formulário original)*
+### Se o animal fosse diagnosticado com uma doença grave e de tratamento longo (ex: Leishmaniose/Calazar, Cinomose), o que você faria?
+- [ ] Faria o tratamento até o fim
+- [ ] Buscaria ajuda da ONG para conseguir tratar
+- [ ] Não teria condições financeiras e devolveria para a ONG
+- [ ] Não saberia o que fazer
 
 ## 9. Consentimento (LGPD)
 ### [ ] Declaro que tenho conhecimento sobre as condições da minha residência informadas acima (incluindo telas de proteção) e autorizo o tratamento dos meus dados pessoais e das respostas deste formulário para fins de análise de adoção, conforme a LGPD.
