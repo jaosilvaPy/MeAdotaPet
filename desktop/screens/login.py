@@ -1,5 +1,13 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from services.supabase_client import MOCK_MODE, supabase
 
@@ -7,49 +15,195 @@ from services.supabase_client import MOCK_MODE, supabase
 class LoginPage(QWidget):
     def __init__(self, on_success):
         super().__init__()
+
         self.on_success = on_success
-        layout = QVBoxLayout(self)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        form = QFrame()
-        form.setObjectName("card")
-        form.setFixedWidth(380)
-        form_layout = QVBoxLayout(form)
-        title = QLabel("MeAdotaPet")
-        title.setObjectName("title")
-        form_layout.addWidget(title)
-        subtitle = QLabel("Painel de gestao da ONG")
-        subtitle.setObjectName("muted")
-        form_layout.addWidget(subtitle)
+
+        self._build_ui()
+
+    # =========================================================
+    # INTERFACE
+    # =========================================================
+
+    def _build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 24, 24, 24)
+        root.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        card = QFrame()
+        card.setObjectName("loginCard")
+        card.setFixedWidth(420)
+
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(38, 36, 38, 36)
+        card_layout.setSpacing(14)
+
+        # -----------------------------------------------------
+        # Marca
+        # -----------------------------------------------------
+
+        brand = QLabel("Abrace")
+        brand.setObjectName("loginBrand")
+        brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card_layout.addWidget(brand)
+
+        app_name = QLabel("MEADOTAPET")
+        app_name.setObjectName("loginAppName")
+        app_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card_layout.addWidget(app_name)
+
+        # -----------------------------------------------------
+        # Título
+        # -----------------------------------------------------
+
+        title = QLabel("Bem-vindo de volta")
+        title.setObjectName("loginTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card_layout.addWidget(title)
+
+        subtitle = QLabel(
+            "Entre no painel para gerenciar os adotantes."
+        )
+        subtitle.setObjectName("loginSubtitle")
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        subtitle.setWordWrap(True)
+        card_layout.addWidget(subtitle)
+
+        # -----------------------------------------------------
+        # Aviso de modo de teste
+        # -----------------------------------------------------
+
         if MOCK_MODE:
-            notice = QLabel("Modo de teste ativo: qualquer email e senha entram.")
-            notice.setObjectName("notice")
-            form_layout.addWidget(notice)
+            notice = QLabel(
+                "Modo de teste ativo. "
+                "Qualquer e-mail e senha podem ser utilizados."
+            )
+
+            notice.setObjectName("loginNotice")
+            notice.setWordWrap(True)
+            notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+            card_layout.addWidget(notice)
+
+        # -----------------------------------------------------
+        # E-mail
+        # -----------------------------------------------------
+
+        email_label = QLabel("E-mail")
+        email_label.setObjectName("loginFieldLabel")
+        card_layout.addWidget(email_label)
+
         self.email = QLineEdit()
-        self.email.setPlaceholderText("Email")
+        self.email.setObjectName("loginInput")
+        self.email.setPlaceholderText("Digite seu e-mail")
+        self.email.setClearButtonEnabled(True)
+
+        card_layout.addWidget(self.email)
+
+        # -----------------------------------------------------
+        # Senha
+        # -----------------------------------------------------
+
+        password_label = QLabel("Senha")
+        password_label.setObjectName("loginFieldLabel")
+        card_layout.addWidget(password_label)
+
         self.password = QLineEdit()
-        self.password.setPlaceholderText("Senha")
-        self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        form_layout.addWidget(self.email)
-        form_layout.addWidget(self.password)
+        self.password.setObjectName("loginInput")
+        self.password.setPlaceholderText("Digite sua senha")
+        self.password.setEchoMode(
+            QLineEdit.EchoMode.Password
+        )
+
+        card_layout.addWidget(self.password)
+
+        # -----------------------------------------------------
+        # Erro
+        # -----------------------------------------------------
+
         self.error = QLabel()
-        self.error.setObjectName("error")
-        form_layout.addWidget(self.error)
+        self.error.setObjectName("loginError")
+        self.error.setWordWrap(True)
+        self.error.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.error.hide()
+
+        card_layout.addWidget(self.error)
+
+        # -----------------------------------------------------
+        # Botão
+        # -----------------------------------------------------
+
         button = QPushButton("Entrar")
+        button.setObjectName("loginButton")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setMinimumHeight(44)
         button.clicked.connect(self.login)
-        form_layout.addWidget(button)
-        layout.addWidget(form)
+
+        card_layout.addWidget(button)
+
+        # Enter para entrar
+        self.password.returnPressed.connect(self.login)
+
+        # -----------------------------------------------------
+        # Rodapé
+        # -----------------------------------------------------
+
+        footer = QLabel(
+            "Acesso restrito à equipe da ONG"
+        )
+        footer.setObjectName("loginFooter")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        card_layout.addWidget(footer)
+
+        root.addWidget(card)
+
+    # =========================================================
+    # LOGIN
+    # =========================================================
 
     def login(self):
         email = self.email.text().strip()
         password = self.password.text()
+
+        self.error.hide()
+        self.error.clear()
+
         if not email or not password:
-            self.error.setText("Informe email e senha.")
+            self._show_error(
+                "Informe seu e-mail e sua senha."
+            )
             return
+
         if MOCK_MODE:
-            self.on_success({"email": email})
+            self.on_success({
+                "email": email
+            })
             return
+
         try:
-            result = supabase.auth.sign_in_with_password({"email": email, "password": password})
-            self.on_success({"email": result.user.email})
+            result = supabase.auth.sign_in_with_password(
+                {
+                    "email": email,
+                    "password": password,
+                }
+            )
+
+            self.on_success({
+                "email": result.user.email
+            })
+
         except Exception:
-            self.error.setText("Email ou senha invalidos.")
+            self._show_error(
+                "E-mail ou senha inválidos."
+            )
+
+    # =========================================================
+    # ERRO
+    # =========================================================
+
+    def _show_error(self, message):
+        self.error.setText(message)
+        self.error.show()
+
+        self.password.clear()
+        self.password.setFocus()
