@@ -3,11 +3,11 @@
 Este documento mapeia o caminho que cada tipo de usuário faz dentro do sistema.
 
 ## 1. Fluxo do Interessado (Adotante)
-1. Acessa o site da ONG e escolhe um animal disponível.
-2. Preenche o formulário dinâmico com dados de contato e de perfil.
+1. Acessa o site da ONG.
+2. Preenche o formulário dinâmico com dados de contato e de perfil para triagem geral de adoção.
 3. Aceita obrigatoriamente os termos de uso (Consentimento Expresso LGPD).
-5. Submete a requisição e recebe a notificação inicial "Em Análise".
-6. Aguarda o processamento do Backend:
+4. Submete a requisição e recebe a notificação inicial "Em Análise".
+5. Aguarda o processamento do Backend:
    * **Se aprovado no *background check*:** Recebe link ou contato para agendar entrevista online com a ONG.
    * **Se reprovado:** Recebe uma mensagem neutra padrão (ex: "Perfil não compatível neste momento").
 

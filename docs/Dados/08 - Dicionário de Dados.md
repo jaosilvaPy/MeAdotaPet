@@ -8,18 +8,23 @@ Armazena dados gerais de contato e respostas da triagem.
 * `id`: UUID (Primary Key, gerado automaticamente)
 * `nome`: Text
 * `email`: Text
+* `data_nascimento`: date
 * `telefone`: Text
+* `bairro` : Text
 * `respostas_formulario`: JSONB (para formulários dinâmicos)
 * `created_at`: Timestamp
 
 ## Animais para Adoção
-Catálogo de pets da ONG.
-* `id`: UUID (Primary Key)
-* `nome`: Text
-* `especie`: Text
-* `status_disponibilidade`: Boolean
+Controle interno de pets da ONG, visível apenas no dashboard dos funcionários.
+* `id`: UUID (Primary Key), not null
+* `nome`: Text, not null
+* `especie`: Text, not null
+* `status_disponibilidade`: Boolean, not null
+* `castrado`: Boolean, , not null
+* `historico_vacinas`: JSONB (Ex: `[{ "vacina": "V10", "data": "2023-01-01" }]`), not null
 * `historico_pedidos`: Relação (Foreign Key para tabela de Pedidos, se houver)
-
+* `data_entrada`: date (a data que entrou na ONG/ esperando por uma pessoa interessada), not null
+* `foto_url`: Text, not null
 ## Metadados de Validação (LGPD e Segurança)
 Tabela restrita e isolada para auditoria do background check.
 * `id`: UUID (Primary Key)
