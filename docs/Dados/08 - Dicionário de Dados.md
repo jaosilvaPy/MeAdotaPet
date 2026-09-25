@@ -24,7 +24,7 @@ Controle interno de pets da ONG, visível apenas no dashboard dos funcionários.
 * `historico_vacinas`: JSONB (Ex: `[{ "vacina": "V10", "data": "2023-01-01" }]`), not null
 * `historico_pedidos`: Relação (Foreign Key para tabela de Pedidos, se houver)
 * `data_entrada`: date (a data que entrou na ONG/ esperando por uma pessoa interessada), not null
-* `foto_url`: Text, not null
+* `foto_url`: Text, not null  (no front é recomendado uma foto da logo da ONG em caso de cadastro de emergencia para nao travar o cadastro.)
 ## Metadados de Validação (LGPD e Segurança)
 Tabela restrita e isolada para auditoria do background check.
 * `id`: UUID (Primary Key)

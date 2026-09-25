@@ -12,3 +12,5 @@ A Inteligência Artificial deve ler esses caminhos para executar suas tarefas.
 ---
 **REGRA CRÍTICA DE SINCRONIZAÇÃO:**
 Sempre que você (IA) criar, alterar ou excluir qualquer arquivo dentro da pasta de documentação, você deve **obrigatoriamente** replicar a exata mesma ação no **Caminho do Cofre Obsidian**, utilizando os comandos apropriados (ex: `Copy-Item`, `Move-Item`, `Remove-Item`). Nunca realize uma alteração em um local sem espelhá-la imediatamente no outro.
+
+Sempre que realizar um comando `git pull` para atualizar o repositório local, você (IA) deve **obrigatoriamente** sincronizar a documentação da pasta `docs` do projeto com o cofre do Obsidian, para garantir que quaisquer atualizações recebidas da nuvem sejam refletidas no cofre local e vice-versa.

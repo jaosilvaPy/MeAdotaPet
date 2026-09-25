@@ -1,6 +1,11 @@
-# Formulário Oficial - ONG Abrace
+# Formulário Oficial - ONG Abrace (DESATUALIZADO / ORIGINAL)
 
-> **Aviso Importante:** Este documento representa o formulário oficial da **ONG Abrace** para os possíveis adotantes. Ele serve como base (documentação de negócio) para a modelagem do banco de dados e para a estruturação do Google Forms.
+> **AVISO IMPORTANTE DE DESCONTINUAÇÃO:** 
+> Este documento (`12 - Formulário Abrace`) é apenas o modelo original fornecido pela ONG e **NÃO SERÁ USADO** no desenvolvimento do projeto final. 
+> 
+> 👉 **O que deve ser usado no projeto final:** Consulte o arquivo `12.5 - Formulário Abrace Atualizado` para as regras e campos definitivos do sistema.
+
+> **Aviso Histórico:** Este documento representava o formulário original da ONG Abrace para os possíveis adotantes. Ele serviu inicialmente como base, mas foi substituído.
 
 ### Nome Completo
 ### Endereço
