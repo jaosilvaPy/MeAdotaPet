@@ -25,6 +25,8 @@ Controle interno de pets da ONG, visível apenas no dashboard dos funcionários.
 * `historico_pedidos`: Relação (Foreign Key para tabela de Pedidos, se houver)
 * `data_entrada`: date (a data que entrou na ONG/ esperando por uma pessoa interessada), not null
 * `foto_url`: Text, not null  (no front é recomendado uma foto da logo da ONG em caso de cadastro de emergencia para nao travar o cadastro.)
+* `tutor_temporario_nome`: Text (Nome do responsável pelo lar temporário onde o pet se encontra)
+* `tutor_temporario_telefone`: Text (Telefone/WhatsApp do tutor temporário)
 ## Metadados de Validação (LGPD e Segurança)
 Tabela restrita e isolada para auditoria do background check.
 * `id`: UUID (Primary Key)
