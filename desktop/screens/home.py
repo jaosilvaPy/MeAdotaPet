@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import json
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -8,10 +9,12 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
+    QScrollArea,
+    QFrame,
+    QDialog,
+    QTextBrowser
 )
 
 try:
@@ -26,6 +29,7 @@ class DashboardHome(QWidget):
         super().__init__()
 
         self.data = []
+        self.cards_refs = []  # Para guardar as referências dos cards para o filtro
 
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(18, 18, 18, 18)
@@ -34,12 +38,14 @@ class DashboardHome(QWidget):
         self._build_heading()
         self._build_kpis()
         self._build_filters()
-        self._build_table()
+
+        # Mudança principal: Substituímos a tabela pelos Cards
+        self._build_cards_area()
 
         self.load_data()
 
     # =========================================================
-    # CABEÇALHO
+    # CABEÇALHO (MANTIDO INTACTO)
     # =========================================================
 
     def _build_heading(self):
@@ -70,166 +76,13 @@ class DashboardHome(QWidget):
         self.layout.addLayout(heading)
 
     # =========================================================
-    # INDICADORES
+    # INDICADORES (MANTIDO INTACTO)
     # =========================================================
 
     def _build_kpis(self):
         self.kpis = QGridLayout()
         self.kpis.setHorizontalSpacing(12)
-
         self.layout.addLayout(self.kpis)
-
-    # =========================================================
-    # FILTROS
-    # =========================================================
-
-    def _build_filters(self):
-        filters = QWidget()
-        filters.setObjectName("homeFilters")
-
-        outer = QVBoxLayout(filters)
-        outer.setContentsMargins(12, 10, 12, 10)
-
-        risk_row = QHBoxLayout()
-        risk_row.addWidget(QLabel("Risco IA:"))
-
-        self.risk_buttons = {}
-
-        risk_options = [
-            ("todos", "Todos os riscos"),
-            ("baixo", "🟢 Baixo (Compativel)"),
-            ("medio", "🟡 Medio"),
-            ("alto", "🔴 Alto"),
-        ]
-
-        for value, label in risk_options:
-            button = QPushButton(label)
-            button.setCheckable(True)
-            button.clicked.connect(
-                lambda checked, target=value: self._set_risk(target)
-            )
-            self.risk_buttons[value] = button
-            risk_row.addWidget(button)
-
-        risk_row.addStretch()
-
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(
-            "Buscar por Nome, E-mail ou Pet..."
-        )
-        self.search.setFixedWidth(280)
-        self.search.textChanged.connect(self._filter)
-
-        risk_row.addWidget(self.search)
-        outer.addLayout(risk_row)
-
-        self.layout.addWidget(filters)
-
-        self.selected_risk = "todos"
-        self.risk_buttons["todos"].setChecked(True)
-
-    # =========================================================
-    # TABELA
-    # =========================================================
-
-    def _build_table(self):
-        self.table = QTableWidget(0, 7)
-        self.table.setObjectName("homeTable")
-
-        self.table.setHorizontalHeaderLabels(
-            [
-                "Adotante",
-                "Status atual",
-                "Analise de risco IA",
-                "Animal de interesse",
-                "Data cadastro",
-                "Status triagem",
-                "Ações",
-            ]
-        )
-
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.verticalHeader().setVisible(False)
-
-        self.table.setAlternatingRowColors(True)
-        self.table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.table.setWordWrap(True)
-        self.table.verticalHeader().setDefaultSectionSize(58)
-
-        widths = [
-            240,
-            130,
-            170,
-            180,
-            105,
-            130,
-            150,
-        ]
-
-        for column, width in enumerate(widths):
-            self.table.setColumnWidth(column, width)
-
-        self.table.setMinimumHeight(300)
-        self.table.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-        )
-
-        self.layout.addWidget(self.table, 1)
-
-        self.pagination = QLabel(
-            "Mostrando 0 de 0 adotantes   ‹   1   2   3   ...   19   ›"
-        )
-        self.pagination.setObjectName("pagination")
-
-        self.layout.addWidget(
-            self.pagination,
-            alignment=Qt.AlignmentFlag.AlignRight,
-        )
-
-    # =========================================================
-    # CARREGAMENTO DOS DADOS (Com Protocolo gerado e dados completos)
-    # =========================================================
-
-    def load_data(self):
-        try:
-            raw_data = [
-                {"nome": "Leticia Ribeiro", "email": "leticia@gmail.com", "animal_interesse": "Thor", "animal_detalhes": "Golden Retriever, 2 anos", "nivel_risco_ia_score": 85, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-01"},
-                {"nome": "Roberto Almeida", "email": "roberto@gmail.com", "animal_interesse": "Mel", "animal_detalhes": "SRD Fêmea, filhote", "nivel_risco_ia_score": 45, "nivel_risco_ia": "Medio", "status_triagem": "iniciada", "created_at": "2026-06-05"},
-                {"nome": "Ana Paula Silva", "email": "anapaula@gmail.com", "animal_interesse": "Boby", "animal_detalhes": "Poodle, 4 anos", "nivel_risco_ia_score": 20, "nivel_risco_ia": "Alto", "status_triagem": "pendente", "created_at": "2026-06-10"},
-                {"nome": "Marcos Oliveira", "email": "marcos@gmail.com", "animal_interesse": "Nina", "animal_detalhes": "Gato Persa, 1 ano", "nivel_risco_ia_score": 90, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-12"},
-                {"nome": "Amanda Alderete", "email": "amanda@gmail.com", "animal_interesse": "Zeus", "animal_detalhes": "Pastor Alemão, 3 anos", "nivel_risco_ia_score": 60, "nivel_risco_ia": "Medio", "status_triagem": "iniciada", "created_at": "2026-06-15"},
-                {"nome": "Carlos Eduardo Costa", "email": "carlos.costa@email.com", "animal_interesse": "Luna", "animal_detalhes": "Beagle, 1 ano", "nivel_risco_ia_score": 75, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-16"},
-                {"nome": "Juliana Martins", "email": "juliana.m@outlook.com", "animal_interesse": "Pipoca", "animal_detalhes": "SRD Macho, 6 meses", "nivel_risco_ia_score": 82, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-17"},
-                {"nome": "Fernando Souza", "email": "fernando.souza@gmail.com", "animal_interesse": "Pandora", "animal_detalhes": "Pitbull, 2 anos", "nivel_risco_ia_score": 35, "nivel_risco_ia": "Medio", "status_triagem": "iniciada", "created_at": "2026-06-18"},
-                {"nome": "Beatriz Lima", "email": "bia.lima@yahoo.com", "animal_interesse": "Simba", "animal_detalhes": "Gato Siamês, 2 anos", "nivel_risco_ia_score": 95, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-19"},
-                {"nome": "Lucas Gabriel", "email": "lucas.g@gmail.com", "animal_interesse": "Max", "animal_detalhes": "Labrador, 5 anos", "nivel_risco_ia_score": 25, "nivel_risco_ia": "Alto", "status_triagem": "pendente", "created_at": "2026-06-20"},
-                {"nome": "Camila Fernandes", "email": "camila.f@hotmail.com", "animal_interesse": "Maya", "animal_detalhes": "Shih-tzu, 1 ano", "nivel_risco_ia_score": 68, "nivel_risco_ia": "Medio", "status_triagem": "iniciada", "created_at": "2026-06-21"},
-                {"nome": "Gabriel Hostins", "email": "gabriel.h@gmail.com", "animal_interesse": "Bento", "animal_detalhes": "Dachshund, 3 anos", "nivel_risco_ia_score": 88, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-21"},
-                {"nome": "Larissa Manoela", "email": "larissa.m@gmail.com", "animal_interesse": "Mel", "animal_detalhes": "Spitz Alemão, filhote", "nivel_risco_ia_score": 15, "nivel_risco_ia": "Alto", "status_triagem": "pendente", "created_at": "2026-06-22"},
-                {"nome": "Rodrigo Santoro", "email": "rodrigo.s@outlook.com", "animal_interesse": "Bolt", "animal_detalhes": "Boxer, 4 anos", "nivel_risco_ia_score": 55, "nivel_risco_ia": "Medio", "status_triagem": "iniciada", "created_at": "2026-06-22"},
-                {"nome": "Patrícia Poeta", "email": "patricia.p@gmail.com", "animal_interesse": "Fiona", "animal_detalhes": "SRD Fêmea, 2 anos", "nivel_risco_ia_score": 92, "nivel_risco_ia": "Baixo", "status_triagem": "completa", "created_at": "2026-06-22"},
-                {"nome": "Thiago Lacerda", "email": "thiago.l@gmail.com", "animal_interesse": "Duke", "animal_detalhes": "Rottweiler, 3 anos", "nivel_risco_ia_score": 40, "nivel_risco_ia": "Medio", "status_triagem": "iniciada", "created_at": "2026-06-22"}
-            ]
-
-            # Atribuindo ID e Protocolo dinamicamente para cada item
-            self.data = []
-            for i, item in enumerate(raw_data, start=1):
-                item["id"] = str(i)
-                item["protocolo"] = f"2026{i:03d}"
-                self.data.append(item)
-
-        except Exception:
-            self.data = []
-
-        self._render_kpis()
-        self._render_table()
-
-    # =========================================================
-    # KPIs
-    # =========================================================
 
     def _render_kpis(self):
         while self.kpis.count():
@@ -275,7 +128,8 @@ class DashboardHome(QWidget):
             ),
             (
                 "Aprovacoes no mes",
-                sum(self._get_ia_classification(i.get("nivel_risco_ia_score", 50)) == "Aprovado" for i in self.data),
+                sum(self._get_ia_classification(
+                    i.get("nivel_risco_ia_score", 50)) == "Aprovado" for i in self.data),
                 "meta 12",
                 "✓",
                 "#89F5E7",
@@ -283,15 +137,7 @@ class DashboardHome(QWidget):
             ),
         ]
 
-        for column, (
-            label,
-            value,
-            badge,
-            icon,
-            icon_bg,
-            color,
-        ) in enumerate(cards):
-
+        for column, (label, value, badge, icon, icon_bg, color) in enumerate(cards):
             card = QWidget()
             card.setObjectName("homeKpi")
 
@@ -302,9 +148,7 @@ class DashboardHome(QWidget):
 
             icon_label = QLabel(icon)
             icon_label.setObjectName("homeKpiIcon")
-            icon_label.setStyleSheet(
-                f"background: {icon_bg}; color: {color};"
-            )
+            icon_label.setStyleSheet(f"background: {icon_bg}; color: {color};")
 
             top.addWidget(icon_label)
 
@@ -331,7 +175,480 @@ class DashboardHome(QWidget):
             self.kpis.addWidget(card, 0, column)
 
     # =========================================================
-    # AUXILIAR DE CLASSIFICAÇÃO DA IA
+    # FILTROS (MANTIDO INTACTO)
+    # =========================================================
+
+    def _build_filters(self):
+        filters = QWidget()
+        filters.setObjectName("homeFilters")
+
+        outer = QVBoxLayout(filters)
+        outer.setContentsMargins(12, 10, 12, 10)
+
+        risk_row = QHBoxLayout()
+        risk_row.addWidget(QLabel("Risco IA:"))
+
+        self.risk_buttons = {}
+
+        risk_options = [
+            ("todos", "Todos os riscos"),
+            ("baixo", "🟢 Baixo (Compativel)"),
+            ("medio", "🟡 Medio"),
+            ("alto", "🔴 Alto"),
+        ]
+
+        for value, label in risk_options:
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.clicked.connect(
+                lambda checked, target=value: self._set_risk(target)
+            )
+            self.risk_buttons[value] = button
+            risk_row.addWidget(button)
+
+        risk_row.addStretch()
+
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar por Nome, E-mail ou Pet...")
+        self.search.setFixedWidth(280)
+        self.search.textChanged.connect(self._filter)
+
+        risk_row.addWidget(self.search)
+        outer.addLayout(risk_row)
+
+        self.layout.addWidget(filters)
+
+        self.selected_risk = "todos"
+        self.risk_buttons["todos"].setChecked(True)
+
+    # =========================================================
+    # ÁREA DE CARDS (SUBSTITUI A TABELA)
+    # =========================================================
+
+    def _build_cards_area(self):
+        # Área rolável para conter o Grid
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setStyleSheet("background: transparent;")
+
+        self.cards_container = QWidget()
+        self.cards_container.setStyleSheet("background: transparent;")
+
+        # Grid Layout (3 colunas dinâmicas)
+        self.cards_layout = QGridLayout(self.cards_container)
+        self.cards_layout.setSpacing(16)
+        self.cards_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        self.scroll_area.setWidget(self.cards_container)
+        self.layout.addWidget(self.scroll_area, 1)
+
+        self.pagination = QLabel("Mostrando 0 de 0 adotantes")
+        self.pagination.setObjectName("pagination")
+
+        self.layout.addWidget(
+            self.pagination,
+            alignment=Qt.AlignmentFlag.AlignRight,
+        )
+
+    # =========================================================
+    # CARREGAMENTO DOS DADOS (AGORA PUXA DO BANCO/SERVIÇO)
+    # =========================================================
+
+    def load_data(self):
+        try:
+            # Puxa os dados centralizados do mock/supabase
+            self.data = listar_interessados() or []
+        except Exception:
+            self.data = []
+
+        self._render_kpis()
+        self._render_cards()
+
+    # =========================================================
+    # RENDERIZAÇÃO DOS CARDS
+    # =========================================================
+
+    def _render_cards(self):
+        # Limpar cards existentes
+        for i in reversed(range(self.cards_layout.count())):
+            widget = self.cards_layout.itemAt(i).widget()
+            if widget:
+                widget.setParent(None)
+
+        self.cards_refs = []
+
+        # Apenas cria os cards e guarda as referências
+        for item in self.data:
+            card_widget = self._create_card(item)
+            self.cards_refs.append((item, card_widget))
+
+        # O _filter agora faz o trabalho inteligente de posicionar na grade!
+        self._filter()
+
+    def _create_card(self, item):
+        card = QFrame()
+        card.setStyleSheet(
+            """
+            QFrame {
+                background: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 12px;
+            }
+            """
+        )
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 16, 16, 16)
+        card_layout.setSpacing(14)
+
+        # ---------------------------------------------
+        # 1. Header: Avatar + Nome + E-mail
+        # ---------------------------------------------
+        header = QHBoxLayout()
+        header.setSpacing(12)
+
+        nome = str(item.get("nome", "Adotante"))
+        avatar = QLabel(nome[:1].upper())
+        avatar.setFixedSize(40, 40)
+        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar.setStyleSheet(
+            """
+            color: #174EA6;
+            background: #DCE8FF;
+            border-radius: 20px;
+            font-size: 18px;
+            font-weight: bold;
+            border: none;
+            """
+        )
+
+        nome_box = QVBoxLayout()
+        nome_box.setSpacing(0)
+        lbl_nome = QLabel(nome)
+        lbl_nome.setStyleSheet(
+            "color: #111827; font-size: 16px; font-weight: 800; border: none;")
+
+        lbl_email = QLabel(str(item.get("email", "E-mail não informado")))
+        lbl_email.setStyleSheet(
+            "color: #6B7280; font-size: 12px; border: none;")
+
+        nome_box.addWidget(lbl_nome)
+        nome_box.addWidget(lbl_email)
+
+        header.addWidget(avatar)
+        header.addLayout(nome_box)
+        header.addStretch()
+
+        card_layout.addLayout(header)
+
+        # ---------------------------------------------
+        # 2. Risk Badge (IA)
+        # ---------------------------------------------
+        score = item.get("nivel_risco_ia_score", 50)
+
+        if score <= 30:
+            bg_color = "#FECACA"
+            text_color = "#B91C1C"
+            bar_color = "#EF4444"
+            status_text = "🐾 ALTO RISCO"
+        elif score <= 70:
+            bg_color = "#FDE68A"
+            text_color = "#B45309"
+            bar_color = "#F59E0B"
+            status_text = "🐾 MÉDIO"
+        else:
+            bg_color = "#A7F3D0"
+            text_color = "#047857"
+            bar_color = "#10B981"
+            status_text = "🐾 COMPATÍVEL"
+
+        risk_box = QFrame()
+        risk_box.setStyleSheet(
+            f"background: {bg_color}; border-radius: 8px; border: none;")
+        risk_layout = QVBoxLayout(risk_box)
+        risk_layout.setContentsMargins(12, 10, 12, 10)
+
+        risk_text_row = QHBoxLayout()
+        lbl_status = QLabel(status_text)
+        lbl_status.setStyleSheet(
+            f"color: {text_color}; font-weight: bold; font-size: 12px; border: none;")
+
+        lbl_score = QLabel(f"{score}/100")
+        lbl_score.setStyleSheet(
+            f"color: {text_color}; font-weight: bold; font-size: 14px; border: none;")
+
+        risk_text_row.addWidget(lbl_status)
+        risk_text_row.addStretch()
+        risk_text_row.addWidget(lbl_score)
+
+        progress_bg = QFrame()
+        progress_bg.setFixedHeight(6)
+        progress_bg.setStyleSheet(
+            "background: rgba(255,255,255,0.5); border-radius: 3px; border: none;")
+
+        progress_bar = QFrame(progress_bg)
+        width_percent = max(5, int((score / 100.0) * 250))
+        progress_bar.setFixedSize(width_percent, 6)
+        progress_bar.setStyleSheet(
+            f"background: {bar_color}; border-radius: 3px; border: none;")
+
+        risk_layout.addLayout(risk_text_row)
+        risk_layout.addWidget(progress_bg)
+
+        card_layout.addWidget(risk_box)
+
+        # ---------------------------------------------
+        # 3. Animal de Interesse
+        # ---------------------------------------------
+        lbl_animal_title = QLabel("Animal de Interesse:")
+        lbl_animal_title.setStyleSheet(
+            "color: #374151; font-size: 12px; border: none;")
+        card_layout.addWidget(lbl_animal_title)
+
+        animal_row = QHBoxLayout()
+        animal_avatar = QLabel("🐶" if score > 50 else "🐱")
+        animal_avatar.setStyleSheet(
+            "font-size: 24px; background: transparent; border: none;")
+
+        animal_info = QVBoxLayout()
+        animal_info.setSpacing(0)
+        lbl_pet_name = QLabel(
+            str(item.get("animal_interesse", "Não informado")))
+        lbl_pet_name.setStyleSheet(
+            "color: #111827; font-weight: bold; font-size: 13px; border: none;")
+        lbl_pet_detalhe = QLabel(str(item.get("animal_detalhes", "-")))
+        lbl_pet_detalhe.setStyleSheet(
+            "color: #6B7280; font-size: 11px; border: none;")
+
+        animal_info.addWidget(lbl_pet_name)
+        animal_info.addWidget(lbl_pet_detalhe)
+
+        animal_row.addWidget(animal_avatar)
+        animal_row.addLayout(animal_info)
+        animal_row.addStretch()
+
+        card_layout.addLayout(animal_row)
+
+        # ---------------------------------------------
+        # 4. Status Triagem (Corrigido e Destacado)
+        # ---------------------------------------------
+        meta_row = QHBoxLayout()
+
+        meta_box = QVBoxLayout()
+        meta_box.setSpacing(8)
+
+        # Linha interna pro Badge da Triagem
+        triagem_row = QHBoxLayout()
+        triagem_row.setSpacing(8)
+        triagem_row.setAlignment(Qt.AlignmentFlag.AlignLeft)
+
+        lbl_triagem_title = QLabel("Status Triagem:")
+        lbl_triagem_title.setStyleSheet(
+            "color: #6B7280; font-size: 12px; border: none;")
+
+        status_triagem = str(item.get("status_triagem", "pendente")).title()
+        lbl_triagem_badge = QLabel(status_triagem)
+        # Componente QLabel nativo garantindo que o CSS aplique margens e bordas perfeitamente
+        lbl_triagem_badge.setStyleSheet(
+            """
+            background: #DBEAFE; 
+            color: #1D4ED8; 
+            font-weight: 900; 
+            font-size: 12px; 
+            padding: 4px 10px; 
+            border-radius: 6px; 
+            border: none;
+            """
+        )
+
+        triagem_row.addWidget(lbl_triagem_title)
+        triagem_row.addWidget(lbl_triagem_badge)
+        triagem_row.addStretch()
+
+        lbl_protocolo = QLabel(
+            f"Protocolo: #{item.get('protocolo', '000000')}")
+        lbl_protocolo.setStyleSheet(
+            "color: #6B7280; font-size: 11px; border: none;")
+
+        meta_box.addLayout(triagem_row)
+        meta_box.addWidget(lbl_protocolo)
+
+        meta_row.addLayout(meta_box)
+        meta_row.addStretch()
+        card_layout.addLayout(meta_row)
+
+        # ---------------------------------------------
+        # 5. Botões de Ação (Ajuste de Padding)
+        # ---------------------------------------------
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+
+        acoes = [
+            ("👁️", "#F3F4F6", "#374151", lambda checked=False,
+             tgt=item: self._view_record(tgt)),
+            ("✉️", "#DBEAFE", "#1D4ED8", lambda checked=False,
+             tgt=item: self._send_message(tgt)),
+            ("✏️", "#FEF3C7", "#D97706", lambda checked=False,
+             tgt=item: self._edit_record(tgt)),
+            ("📅", "#FEE2E2", "#DC2626", lambda checked=False,
+             tgt=item: self._schedule_interview(tgt)),
+        ]
+
+        for icon, bg, color, callback in acoes:
+            btn = QPushButton(icon)
+            # Aumentado para 40x40
+            btn.setFixedSize(40, 40)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            # Adicionado padding: 0px para o Windows não achatar o emoji
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: {bg}; 
+                    color: {color}; 
+                    border-radius: 8px; 
+                    border: none; 
+                    font-size: 18px; 
+                    padding: 0px;
+                }}
+            """)
+            btn.clicked.connect(callback)
+            footer.addWidget(btn)
+
+        footer.addStretch()
+        card_layout.addLayout(footer)
+
+        return card
+
+    # =========================================================
+    # AÇÕES
+    # =========================================================
+
+    def _view_record(self, item):
+        # A janela da IA que combinamos
+        janela = QDialog(self)
+        janela.setWindowTitle(
+            f"Análise de Risco IA - {item.get('nome', 'Adotante')}")
+        janela.resize(900, 720)
+        janela.setModal(True)
+        janela.setStyleSheet("QDialog { background: #F5F7FA; }")
+
+        layout = QVBoxLayout(janela)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(16)
+
+        navegador = QTextBrowser()
+        navegador.setOpenExternalLinks(True)
+        navegador.setStyleSheet(
+            """
+            QTextBrowser {
+                background: #FFFFFF;
+                border: 1px solid #E5E9F0;
+                border-radius: 10px;
+                padding: 24px;
+                color: #172033;
+            }
+            """
+        )
+
+        score = item.get("nivel_risco_ia_score", 50)
+        nivel = item.get("nivel_risco_ia", "Médio")
+
+        analise_ia = item.get("analise_ia_detalhada", {
+            "resumo": "Análise pendente. A Inteligência Artificial ainda não gerou o parecer para as respostas deste formulário.",
+            "pontos_positivos": ["Aguardando processamento da IA..."],
+            "pontos_negativos": ["Aguardando processamento da IA..."]
+        })
+
+        if score <= 30:
+            cor_score = "#BA1A1A"
+        elif score <= 70:
+            cor_score = "#8A5A00"
+        else:
+            cor_score = "#00665C"
+
+        html = []
+        html.append(
+            """
+            <style>
+                body { font-family: 'Segoe UI', Arial, sans-serif; }
+                .titulo { color: #1E5AA0; font-size: 22px; font-weight: bold; margin-bottom: 5px; }
+                .subtitulo { color: #64748B; font-size: 14px; margin-bottom: 20px; }
+                .card-score { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 16px; margin-bottom: 20px; text-align: center;}
+                .score-text { font-size: 28px; font-weight: 900; }
+                .secao-titulo { color: #172033; font-size: 16px; font-weight: bold; margin-top: 25px; margin-bottom: 10px; border-bottom: 1px solid #E5E9F0; padding-bottom: 5px;}
+                .texto-resumo { color: #475569; font-size: 14px; line-height: 1.6; }
+                ul { margin-top: 5px; padding-left: 20px; }
+                li { margin-bottom: 8px; font-size: 14px; line-height: 1.5; }
+                .positivo li { color: #00665C; }
+                .negativo li { color: #BA1A1A; }
+            </style>
+            """
+        )
+
+        html.append(
+            f"<div class='titulo'>Parecer da IA: {item.get('nome', 'Não informado')}</div>")
+        html.append(
+            f"<div class='subtitulo'><b>Animal de interesse:</b> {item.get('animal_interesse', 'Não informado')} &nbsp;|&nbsp; <b>Detalhes:</b> {item.get('animal_detalhes', 'Não informado')}</div>")
+
+        html.append(
+            f"<div class='card-score'>"
+            f"  <div style='color: #64748B; font-size: 13px; font-weight: bold; text-transform: uppercase;'>Nível de Risco Identificado</div>"
+            f"  <div class='score-text' style='color: {cor_score};'>{score}/100 - Risco {nivel}</div>"
+            f"</div>"
+        )
+
+        html.append("<div class='secao-titulo'>📋 Resumo da Avaliação</div>")
+        html.append(
+            f"<div class='texto-resumo'>{analise_ia.get('resumo', '')}</div>")
+
+        html.append(
+            "<div class='secao-titulo' style='color: #00665C;'>✔️ Pontos Positivos (Prós)</div>")
+        html.append("<ul class='positivo'>")
+        for ponto in analise_ia.get("pontos_positivos", []):
+            html.append(f"<li>{ponto}</li>")
+        html.append("</ul>")
+
+        html.append(
+            "<div class='secao-titulo' style='color: #BA1A1A;'>⚠️ Pontos de Atenção (Riscos)</div>")
+        html.append("<ul class='negativo'>")
+        for ponto in analise_ia.get("pontos_negativos", []):
+            html.append(f"<li>{ponto}</li>")
+        html.append("</ul>")
+
+        navegador.setHtml("".join(html))
+        layout.addWidget(navegador, 1)
+
+        botoes = QHBoxLayout()
+        botoes.addStretch()
+
+        fechar = QPushButton("Fechar Análise")
+        fechar.setObjectName("secondaryButton")
+        fechar.setMinimumHeight(44)
+        fechar.setMinimumWidth(120)
+        fechar.setCursor(Qt.CursorShape.PointingHandCursor)
+        fechar.clicked.connect(janela.accept)
+
+        botoes.addWidget(fechar)
+        layout.addLayout(botoes)
+
+        janela.exec()
+
+    @staticmethod
+    def _send_message(item):
+        QMessageBox.information(None, "Enviar mensagem",
+                                f"Mensagem preparada para {item.get('email')}.")
+
+    @staticmethod
+    def _edit_record(item):
+        QMessageBox.information(
+            None, "Editar ficha", f"Ficha de {item.get('nome')} pronta para edicao.")
+
+    @staticmethod
+    def _schedule_interview(item):
+        QMessageBox.information(
+            None, "Agendar entrevista", f"Agendamento iniciado para {item.get('nome')}.")
+
+    # =========================================================
+    # AUXILIARES E FILTROS
     # =========================================================
 
     @staticmethod
@@ -343,429 +660,53 @@ class DashboardHome(QWidget):
         else:
             return "Aprovado"
 
-    # =========================================================
-    # RENDERIZAÇÃO DA TABELA
-    # =========================================================
-
-    def _render_table(self):
-        self.table.setRowCount(len(self.data))
-
-        for row, item in enumerate(self.data):
-
-            self.table.setCellWidget(
-                row,
-                0,
-                self._person_cell(item),
-            )
-
-            score = item.get("nivel_risco_ia_score", 50)
-            status = self._get_ia_classification(score)
-
-            badge_colors = {
-                "Aprovado": (
-                    "#00665C",
-                    "#89F5E7",
-                ),
-                "Em análise": (
-                    "#8A5A00",
-                    "#FFF0B3",
-                ),
-                "Recusado": (
-                    "#BA1A1A",
-                    "#FFDAD6",
-                ),
-            }
-
-            foreground, background = badge_colors.get(
-                status,
-                ("#424751", "#EAEDFF"),
-            )
-
-            status_badge = QLabel(status)
-            status_badge.setAlignment(
-                Qt.AlignmentFlag.AlignCenter
-            )
-            status_badge.setStyleSheet(
-                f"color: {foreground}; "
-                f"background: {background}; "
-                "border-radius: 10px; "
-                "padding: 4px 9px; "
-                "font-weight: 600;"
-            )
-
-            self.table.setCellWidget(
-                row,
-                1,
-                status_badge,
-            )
-
-            risk_level = item.get("nivel_risco_ia", "-")
-            
-            self.table.setCellWidget(
-                row,
-                2,
-                self._risk_cell(score, risk_level),
-            )
-
-            animal = item.get(
-                "animal_interesse",
-                "Nao informado",
-            )
-            detalhes = item.get(
-                "animal_detalhes",
-                "Perfil cadastrado",
-            )
-
-            self.table.setItem(
-                row,
-                3,
-                QTableWidgetItem(
-                    f"{animal}\n{detalhes}"
-                ),
-            )
-
-            self.table.setItem(
-                row,
-                4,
-                QTableWidgetItem(
-                    self._format_date(
-                        item.get("created_at")
-                    )
-                ),
-            )
-
-            triage = (
-                item.get(
-                    "status_triagem",
-                    "Nao informada",
-                )
-                .replace("_", " ")
-                .title()
-            )
-
-            triage_badge = QLabel(triage)
-            triage_badge.setAlignment(
-                Qt.AlignmentFlag.AlignCenter
-            )
-            triage_badge.setStyleSheet(
-                "color: #424751; "
-                "background: #EAEDFF; "
-                "border-radius: 8px; "
-                "padding: 3px 7px;"
-            )
-
-            self.table.setCellWidget(
-                row,
-                5,
-                triage_badge,
-            )
-
-            self.table.setCellWidget(
-                row,
-                6,
-                self._actions_cell(item),
-            )
-
-        self._filter()
-
-    # =========================================================
-    # CÉLULA DE RISCO
-    # =========================================================
-
-    def _risk_cell(self, score, risk):
-        cell = QWidget()
-
-        row = QHBoxLayout(cell)
-        row.setContentsMargins(4, 3, 4, 3)
-        row.setSpacing(7)
-
-        try:
-            score_value = float(score)
-        except (ValueError, TypeError):
-            score_value = 50
-
-        score_value = max(0, min(100, score_value))
-
-        if score_value <= 30:
-            foreground = "#BA1A1A"
-            bar_color = "#D32F2F"
-        elif score_value <= 70:
-            foreground = "#8A5A00"
-            bar_color = "#F2B705"
-        else:
-            foreground = "#00665C"
-            bar_color = "#00A884"
-
-        bar_container = QWidget()
-        bar_container.setFixedSize(70, 8)
-        bar_container.setStyleSheet(
-            """
-            background: #E5E9F0;
-            border-radius: 4px;
-            """
-        )
-
-        bar = QWidget(bar_container)
-        bar_width = max(
-            2,
-            int(70 * (score_value / 100))
-        )
-        bar.setFixedSize(
-            bar_width,
-            8,
-        )
-        bar.setStyleSheet(
-            f"""
-            background: {bar_color};
-            border-radius: 4px;
-            """
-        )
-
-        row.addWidget(bar_container)
-
-        score_label = QLabel(
-            f"{int(score_value)}/100"
-        )
-        score_label.setStyleSheet(
-            f"""
-            color: {foreground};
-            font-weight: 800;
-            """
-        )
-
-        row.addWidget(score_label)
-        return cell
-
-    # =========================================================
-    # AÇÕES DA TABELA
-    # =========================================================
-
-    def _actions_cell(self, item):
-        cell = QWidget()
-
-        row = QHBoxLayout(cell)
-        row.setContentsMargins(2, 2, 2, 2)
-        row.setSpacing(2)
-
-        actions = [
-            (
-                "👁️",
-                "Ver prontuario",
-                lambda checked=False, target=item:
-                    self._view_record(target),
-            ),
-            (
-                "📤",
-                "Enviar mensagem",
-                lambda checked=False, target=item:
-                    self._send_message(target),
-            ),
-            (
-                "✏️",
-                "Editar ficha",
-                lambda checked=False, target=item:
-                    self._edit_record(target),
-            ),
-            (
-                "📔",
-                "Agendar entrevista",
-                lambda checked=False, target=item:
-                    self._schedule_interview(target),
-            ),
-        ]
-
-        for icon, tooltip, callback in actions:
-            button = QPushButton(icon)
-            button.setToolTip(tooltip)
-            button.setObjectName("tableAction")
-            button.clicked.connect(callback)
-            row.addWidget(button)
-
-        return cell
-
-    # =========================================================
-    # VISUALIZAR PRONTUÁRIO
-    # =========================================================
-
-    @staticmethod
-    def _view_record(item):
-        QMessageBox.information(
-            None,
-            "Prontuario do adotante",
-            (
-                f"Protocolo: {item.get('protocolo', 'N/A')}\n"
-                f"Nome: {item.get('nome')}\n"
-                f"E-mail: {item.get('email')}\n\n"
-                f"Animal: {item.get('animal_interesse', 'Nao informado')}"
-            ),
-        )
-
-    # =========================================================
-    # ENVIAR MENSAGEM
-    # =========================================================
-
-    @staticmethod
-    def _send_message(item):
-        QMessageBox.information(
-            None,
-            "Enviar mensagem",
-            (
-                "Mensagem preparada para "
-                f"{item.get('email')}."
-            ),
-        )
-
-    # =========================================================
-    # EDITAR FICHA
-    # =========================================================
-
-    @staticmethod
-    def _edit_record(item):
-        QMessageBox.information(
-            None,
-            "Editar ficha",
-            (
-                f"Ficha de {item.get('nome')} "
-                "pronta para edicao."
-            ),
-        )
-
-    # =========================================================
-    # AGENDAR ENTREVISTA
-    # =========================================================
-
-    @staticmethod
-    def _schedule_interview(item):
-        QMessageBox.information(
-            None,
-            "Agendar entrevista",
-            (
-                "Agendamento iniciado para "
-                f"{item.get('nome')}."
-            ),
-        )
-
-    # =========================================================
-    # CÉLULA DO ADOTANTE
-    # =========================================================
-
-    @staticmethod
-    def _person_cell(item):
-        cell = QWidget()
-
-        row = QHBoxLayout(cell)
-        row.setContentsMargins(10, 4, 10, 4)
-        row.setSpacing(12)
-
-        name = str(
-            item.get(
-                "nome",
-                "Adotante",
-            )
-        )
-
-        avatar = QLabel(
-            name[:1].upper()
-        )
-        avatar.setFixedSize(36, 36)
-        avatar.setMinimumSize(36, 36)
-        avatar.setMaximumSize(36, 36)
-        avatar.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        avatar.setStyleSheet(
-            "color: #174EA6; "
-            "background: #DCE8FF; "
-            "border-radius: 18px; "
-            "font-size: 15px; "
-            "font-weight: 700;"
-        )
-
-        row.addWidget(avatar)
-
-        details = QVBoxLayout()
-        details.setSpacing(2)
-        details.setContentsMargins(0, 0, 0, 0)
-
-        person = QLabel(name)
-        person.setStyleSheet(
-            "color: #131B2E; "
-            "font-weight: 700;"
-        )
-
-        email = QLabel(
-            str(
-                item.get(
-                    "email",
-                    "E-mail nao informado",
-                )
-            )
-        )
-        email.setStyleSheet(
-            "color: #64748B; "
-            "font-size: 11px;"
-        )
-
-        details.addWidget(person)
-        details.addWidget(email)
-
-        row.addLayout(details)
-        return cell
-
-    # =========================================================
-    # FILTRO GERAL
-    # =========================================================
-
     def _filter(self):
         query = self.search.text().strip().lower()
         visible = 0
 
-        for row, item in enumerate(self.data):
+        # Passo 1: Remover todos os cards da grade (limpa os buracos)
+        for item, card_widget in self.cards_refs:
+            self.cards_layout.removeWidget(card_widget)
+            card_widget.hide()
+
+        row, col = 0, 0
+
+        # Passo 2: Adicionar na grade apenas os cards que passam no filtro, um ao lado do outro
+        for item, card_widget in self.cards_refs:
             score = item.get("nivel_risco_ia_score", 50)
 
             if self.selected_risk == "todos":
                 risk_match = True
+            elif self.selected_risk == "baixo":
+                risk_match = score > 70
+            elif self.selected_risk == "medio":
+                risk_match = 30 < score <= 70
+            elif self.selected_risk == "alto":
+                risk_match = score <= 30
             else:
-                if self.selected_risk == "baixo":
-                    risk_match = score > 70
-                elif self.selected_risk == "medio":
-                    risk_match = 30 < score <= 70
-                elif self.selected_risk == "alto":
-                    risk_match = score <= 30
-                else:
-                    risk_match = True
+                risk_match = True
 
             text_match = (
                 not query
-                or query
-                in " ".join(
-                    str(value)
-                    for value in item.values()
-                ).lower()
+                or query in " ".join(str(value) for value in item.values()).lower()
             )
 
-            hidden = not (
-                risk_match
-                and text_match
-            )
+            show = risk_match and text_match
 
-            self.table.setRowHidden(
-                row,
-                hidden,
-            )
-
-            if not hidden:
+            # Reflow: Se deve mostrar, recoloca na posição correta e incrementa colunas/linhas
+            if show:
+                self.cards_layout.addWidget(card_widget, row, col)
+                card_widget.show()
                 visible += 1
+                col += 1
+
+                # Quebra de linha da grade (limite de 3 colunas)
+                if col > 2:
+                    col = 0
+                    row += 1
 
         self.pagination.setText(
-            f"Mostrando 1-{visible} de "
-            f"{len(self.data)} adotantes   "
-            "‹   1   2   3   ...   19   ›"
-        )
-
-    # =========================================================
-    # FILTRO POR RISCO
-    # =========================================================
+            f"Mostrando {visible} de {len(self.data)} adotantes")
 
     def _set_risk(self, value):
         for key, button in self.risk_buttons.items():
@@ -774,36 +715,12 @@ class DashboardHome(QWidget):
         self.selected_risk = value
         self._filter()
 
-    # =========================================================
-    # CONVERSÃO DE DATA
-    # =========================================================
-
     @staticmethod
     def _parse_date(value):
         try:
-            return datetime.fromisoformat(
-                str(value)
-            )
+            return datetime.fromisoformat(str(value))
         except ValueError:
             return datetime.min
-
-    # =========================================================
-    # FORMATAÇÃO DE DATA (DD/MM/AAAA)
-    # =========================================================
-
-    @staticmethod
-    def _format_date(value):
-        if not value:
-            return "-"
-        try:
-            dt = datetime.fromisoformat(str(value))
-            return dt.strftime("%d/%m/%Y")
-        except ValueError:
-            date_str = str(value)[:10]
-            parts = date_str.split("-")
-            if len(parts) == 3:
-                return f"{parts[2]}/{parts[1]}/{parts[0]}"
-            return date_str
 
 
 HomePage = DashboardHome
