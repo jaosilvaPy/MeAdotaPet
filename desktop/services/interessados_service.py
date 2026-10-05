@@ -20,3 +20,14 @@ def atualizar_status_interessado(interessado_id, status):
                 return
         raise ValueError("Interessado nao encontrado.")
     supabase.table("interessados").update({"status": status}).eq("id", interessado_id).execute()
+
+
+def atualizar_status_triagem(interessado_id,status_triagem):
+    if MOCK_MODE:
+        for item in _mock_db:
+            if item["id"] == interessado_id:
+                item["status_triagem"] = status_triagem
+                return
+        raise ValueError("Interessado não encontrado.")
+    supabase.table("interessados").update(
+        {"status_triagem": status_triagem}).eq("id",interessado_id).execute()

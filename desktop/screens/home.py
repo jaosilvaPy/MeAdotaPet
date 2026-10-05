@@ -16,12 +16,11 @@ from PySide6.QtWidgets import (
     QDialog,
     QTextBrowser
 )
-
 try:
-    from services.interessados_service import listar_interessados
+    from services.interessados_service import listar_interessados, atualizar_status_triagem
 except ImportError:
-    def listar_interessados():
-        return []
+    def listar_interessados(): return []
+    def atualizar_status_triagem(id, status): pass
 
 
 class DashboardHome(QWidget):
@@ -446,7 +445,8 @@ class DashboardHome(QWidget):
         lbl_triagem_title.setStyleSheet(
             "color: #6B7280; font-size: 12px; border: none;")
 
-        status_triagem = str(item.get("status_triagem", "pendente")).title()
+        status_triagem = str(
+            item.get("status_triagem", "pendente")).replace("_", " ").title()
         lbl_triagem_badge = QLabel(status_triagem)
         # Componente QLabel nativo garantindo que o CSS aplique margens e bordas perfeitamente
         lbl_triagem_badge.setStyleSheet(
@@ -642,11 +642,212 @@ class DashboardHome(QWidget):
         QMessageBox.information(
             None, "Editar ficha", f"Ficha de {item.get('nome')} pronta para edicao.")
 
-    @staticmethod
-    def _schedule_interview(item):
-        QMessageBox.information(
-            None, "Agendar entrevista", f"Agendamento iniciado para {item.get('nome')}.")
+    # =========================================================
+    # AGENDAR ENTREVISTA (CALENDÁRIO)
+    # =========================================================
 
+    # =========================================================
+    # AGENDAR ENTREVISTA (CALENDÁRIO)
+    # =========================================================
+
+# =========================================================
+    # AGENDAR ENTREVISTA (CALENDÁRIO)
+    # =========================================================
+
+# =========================================================
+    # AGENDAR ENTREVISTA (CALENDÁRIO)
+    # =========================================================
+
+    def _schedule_interview(self, item):
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QCalendarWidget, QTimeEdit, QMessageBox
+        from PySide6.QtCore import Qt, QDate, QTime
+        from PySide6.QtGui import QTextCharFormat, QColor, QFont
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(
+            f"Agendar Entrevista - {item.get('nome', 'Adotante')}")
+        dialog.resize(460, 500)
+        dialog.setModal(True)
+        dialog.setStyleSheet("QDialog { background: #FFFFFF; }")
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(16)
+
+        # Cabeçalho
+        title = QLabel(f"Agendar entrevista com {item.get('nome')}")
+        title.setStyleSheet(
+            "font-size: 18px; font-weight: 800; color: #172033;")
+        layout.addWidget(title)
+
+        subtitle = QLabel(
+            "Selecione a data e o horário para notificar o adotante.")
+        subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
+        layout.addWidget(subtitle)
+
+        # =================================================
+        # CALENDÁRIO
+        # =================================================
+        calendar = QCalendarWidget()
+        calendar.setMinimumDate(QDate.currentDate())
+        calendar.setVerticalHeaderFormat(
+            QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+
+        calendar.setStyleSheet("""
+            QCalendarWidget QWidget {
+                alternate-background-color: #F8FAFC;
+            }
+            QCalendarWidget QAbstractItemView:enabled {
+                background-color: #FFFFFF;
+                color: #172033;
+                font-size: 14px;
+            }
+            /* A REGRA DE OURO: Força a célula selecionada a mudar de cor */
+            QCalendarWidget QAbstractItemView::item:selected {
+                background-color: #E2E8F0;
+                color: #174EA6;
+                font-weight: bold;
+            }
+            QCalendarWidget QAbstractItemView:disabled {
+                color: #CBD5E1;
+            }
+            QCalendarWidget QWidget#qt_calendar_navigationbar {
+                background-color: #F1F5F9;
+                border-bottom: 1px solid #E2E8F0;
+                padding: 4px;
+            }
+            QCalendarWidget QToolButton {
+                color: #1E293B;
+                font-weight: bold;
+                background: transparent;
+                border: none;
+            }
+            QCalendarWidget QToolButton:hover {
+                background-color: #E2E8F0;
+                border-radius: 4px;
+            }
+        """)
+
+        # Configura as cores dos dias
+        header_format = QTextCharFormat()
+        header_format.setForeground(QColor("#64748B"))
+        header_format.setFontWeight(QFont.Bold)
+        calendar.setHeaderTextFormat(header_format)
+
+        normal_format = QTextCharFormat()
+        normal_format.setForeground(QColor("#172033"))
+        weekend_format = QTextCharFormat()
+        weekend_format.setForeground(QColor("#DC2626"))
+
+        calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend_format)
+        calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend_format)
+        for day in [Qt.DayOfWeek.Monday, Qt.DayOfWeek.Tuesday, Qt.DayOfWeek.Wednesday, Qt.DayOfWeek.Thursday, Qt.DayOfWeek.Friday]:
+            calendar.setWeekdayTextFormat(day, normal_format)
+
+        layout.addWidget(calendar)
+
+        # =================================================
+        # SELETOR DE HORÁRIO
+        # =================================================
+        time_layout = QHBoxLayout()
+        time_label = QLabel("Horário da Entrevista:")
+        time_label.setStyleSheet("font-weight: bold; color: #172033;")
+
+        time_edit = QTimeEdit()
+        time_edit.setTime(QTime(14, 0))
+        time_edit.setDisplayFormat("HH:mm")
+        time_edit.setFixedSize(120, 36)
+
+        # Criação de triângulos via CSS puro para as setinhas aparecerem nítidas
+        time_edit.setStyleSheet("""
+            QTimeEdit {
+                background: #FFFFFF;
+                color: #172033;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 4px 12px;
+                font-size: 15px;
+                font-weight: bold;
+            }
+            QTimeEdit::up-button, QTimeEdit::down-button {
+                width: 26px;
+                background: #F8FAFC;
+                border-left: 1px solid #CBD5E1;
+            }
+            QTimeEdit::up-button:hover, QTimeEdit::down-button:hover {
+                background: #E2E8F0;
+            }
+            /* Setinha para cima */
+            QTimeEdit::up-arrow {
+                width: 0; height: 0;
+                border-left: 5px solid transparent;
+                border-right: 5px solid transparent;
+                border-bottom: 5px solid #475569; 
+            }
+            /* Setinha para baixo */
+            QTimeEdit::down-arrow {
+                width: 0; height: 0;
+                border-left: 5px solid transparent;
+                border-right: 5px solid transparent;
+                border-top: 5px solid #475569;
+            }
+        """)
+
+        time_layout.addWidget(time_label)
+        time_layout.addWidget(time_edit)
+        time_layout.addStretch()
+        layout.addLayout(time_layout)
+
+        # =================================================
+        # RODAPÉ E LÓGICA DE CONFIRMAÇÃO
+        # =================================================
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+
+        cancel = QPushButton("Cancelar")
+        cancel.setObjectName("secondaryButton")
+        cancel.setMinimumWidth(100)
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.clicked.connect(dialog.reject)
+
+        confirm = QPushButton("Confirmar e Notificar")
+        confirm.setObjectName("primaryButton")
+        confirm.setMinimumWidth(160)
+        confirm.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        def on_confirm():
+            data_selecionada = calendar.selectedDate().toString("dd/MM/yyyy")
+            hora_selecionada = time_edit.time().toString("HH:mm")
+
+            try:
+                atualizar_status_triagem(
+                    item.get("id"), "Aguardando_confirmacao")
+            except Exception:
+                pass
+
+            numero_cliente = item.get("telefone", "Telefone não registado")
+            pet = item.get('animal_interesse', 'o animal escolhido')
+
+            mensagem_simulada = (
+                f"Mensagem enviada com sucesso para o número {numero_cliente}:\n\n"
+                f"💬 'Olá, {item.get('nome')}! A ONG Abrace aprovou a sua fase inicial e gostaríamos "
+                f"de agendar a sua entrevista para adoção de {pet} no dia {data_selecionada} às {hora_selecionada}. "
+                f"Por favor, confirme a sua disponibilidade.'"
+            )
+
+            QMessageBox.information(
+                dialog, "Entrevista Agendada", mensagem_simulada)
+
+            dialog.accept()
+            self.load_data()
+
+        confirm.clicked.connect(on_confirm)
+
+        buttons.addWidget(cancel)
+        buttons.addWidget(confirm)
+        layout.addLayout(buttons)
+
+        dialog.exec()
     # =========================================================
     # AUXILIARES E FILTROS
     # =========================================================
