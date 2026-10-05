@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-import json
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -13,14 +12,14 @@ from PySide6.QtWidgets import (
     QWidget,
     QScrollArea,
     QFrame,
-    QDialog,
-    QTextBrowser
 )
 try:
     from services.interessados_service import listar_interessados, atualizar_status_triagem
 except ImportError:
     def listar_interessados(): return []
     def atualizar_status_triagem(id, status): pass
+
+from components.home_dialogs import show_view_record_dialog, show_schedule_interview_dialog
 
 
 class DashboardHome(QWidget):
@@ -523,114 +522,7 @@ class DashboardHome(QWidget):
     # =========================================================
 
     def _view_record(self, item):
-        # A janela da IA que combinamos
-        janela = QDialog(self)
-        janela.setWindowTitle(
-            f"Análise de Risco IA - {item.get('nome', 'Adotante')}")
-        janela.resize(900, 720)
-        janela.setModal(True)
-        janela.setStyleSheet("QDialog { background: #F5F7FA; }")
-
-        layout = QVBoxLayout(janela)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(16)
-
-        navegador = QTextBrowser()
-        navegador.setOpenExternalLinks(True)
-        navegador.setStyleSheet(
-            """
-            QTextBrowser {
-                background: #FFFFFF;
-                border: 1px solid #E5E9F0;
-                border-radius: 10px;
-                padding: 24px;
-                color: #172033;
-            }
-            """
-        )
-
-        score = item.get("nivel_risco_ia_score", 50)
-        nivel = item.get("nivel_risco_ia", "Médio")
-
-        analise_ia = item.get("analise_ia_detalhada", {
-            "resumo": "Análise pendente. A Inteligência Artificial ainda não gerou o parecer para as respostas deste formulário.",
-            "pontos_positivos": ["Aguardando processamento da IA..."],
-            "pontos_negativos": ["Aguardando processamento da IA..."]
-        })
-
-        if score <= 30:
-            cor_score = "#BA1A1A"
-        elif score <= 70:
-            cor_score = "#8A5A00"
-        else:
-            cor_score = "#00665C"
-
-        html = []
-        html.append(
-            """
-            <style>
-                body { font-family: 'Segoe UI', Arial, sans-serif; }
-                .titulo { color: #1E5AA0; font-size: 22px; font-weight: bold; margin-bottom: 5px; }
-                .subtitulo { color: #64748B; font-size: 14px; margin-bottom: 20px; }
-                .card-score { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 16px; margin-bottom: 20px; text-align: center;}
-                .score-text { font-size: 28px; font-weight: 900; }
-                .secao-titulo { color: #172033; font-size: 16px; font-weight: bold; margin-top: 25px; margin-bottom: 10px; border-bottom: 1px solid #E5E9F0; padding-bottom: 5px;}
-                .texto-resumo { color: #475569; font-size: 14px; line-height: 1.6; }
-                ul { margin-top: 5px; padding-left: 20px; }
-                li { margin-bottom: 8px; font-size: 14px; line-height: 1.5; }
-                .positivo li { color: #00665C; }
-                .negativo li { color: #BA1A1A; }
-            </style>
-            """
-        )
-
-        html.append(
-            f"<div class='titulo'>Parecer da IA: {item.get('nome', 'Não informado')}</div>")
-        html.append(
-            f"<div class='subtitulo'><b>Animal de interesse:</b> {item.get('animal_interesse', 'Não informado')} &nbsp;|&nbsp; <b>Detalhes:</b> {item.get('animal_detalhes', 'Não informado')}</div>")
-
-        html.append(
-            f"<div class='card-score'>"
-            f"  <div style='color: #64748B; font-size: 13px; font-weight: bold; text-transform: uppercase;'>Nível de Risco Identificado</div>"
-            f"  <div class='score-text' style='color: {cor_score};'>{score}/100 - Risco {nivel}</div>"
-            f"</div>"
-        )
-
-        html.append("<div class='secao-titulo'>📋 Resumo da Avaliação</div>")
-        html.append(
-            f"<div class='texto-resumo'>{analise_ia.get('resumo', '')}</div>")
-
-        html.append(
-            "<div class='secao-titulo' style='color: #00665C;'>✔️ Pontos Positivos (Prós)</div>")
-        html.append("<ul class='positivo'>")
-        for ponto in analise_ia.get("pontos_positivos", []):
-            html.append(f"<li>{ponto}</li>")
-        html.append("</ul>")
-
-        html.append(
-            "<div class='secao-titulo' style='color: #BA1A1A;'>⚠️ Pontos de Atenção (Riscos)</div>")
-        html.append("<ul class='negativo'>")
-        for ponto in analise_ia.get("pontos_negativos", []):
-            html.append(f"<li>{ponto}</li>")
-        html.append("</ul>")
-
-        navegador.setHtml("".join(html))
-        layout.addWidget(navegador, 1)
-
-        botoes = QHBoxLayout()
-        botoes.addStretch()
-
-        fechar = QPushButton("Fechar Análise")
-        fechar.setObjectName("secondaryButton")
-        fechar.setMinimumHeight(44)
-        fechar.setMinimumWidth(120)
-        fechar.setCursor(Qt.CursorShape.PointingHandCursor)
-        fechar.clicked.connect(janela.accept)
-
-        botoes.addWidget(fechar)
-        layout.addLayout(botoes)
-
-        janela.exec()
+        show_view_record_dialog(self, item)
 
     @staticmethod
     def _send_message(item):
@@ -642,212 +534,9 @@ class DashboardHome(QWidget):
         QMessageBox.information(
             None, "Editar ficha", f"Ficha de {item.get('nome')} pronta para edicao.")
 
-    # =========================================================
-    # AGENDAR ENTREVISTA (CALENDÁRIO)
-    # =========================================================
-
-    # =========================================================
-    # AGENDAR ENTREVISTA (CALENDÁRIO)
-    # =========================================================
-
-# =========================================================
-    # AGENDAR ENTREVISTA (CALENDÁRIO)
-    # =========================================================
-
-# =========================================================
-    # AGENDAR ENTREVISTA (CALENDÁRIO)
-    # =========================================================
-
     def _schedule_interview(self, item):
-        from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QCalendarWidget, QTimeEdit, QMessageBox
-        from PySide6.QtCore import Qt, QDate, QTime
-        from PySide6.QtGui import QTextCharFormat, QColor, QFont
+        show_schedule_interview_dialog(self, item, on_success_callback=self.load_data)
 
-        dialog = QDialog(self)
-        dialog.setWindowTitle(
-            f"Agendar Entrevista - {item.get('nome', 'Adotante')}")
-        dialog.resize(460, 500)
-        dialog.setModal(True)
-        dialog.setStyleSheet("QDialog { background: #FFFFFF; }")
-
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(16)
-
-        # Cabeçalho
-        title = QLabel(f"Agendar entrevista com {item.get('nome')}")
-        title.setStyleSheet(
-            "font-size: 18px; font-weight: 800; color: #172033;")
-        layout.addWidget(title)
-
-        subtitle = QLabel(
-            "Selecione a data e o horário para notificar o adotante.")
-        subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
-        layout.addWidget(subtitle)
-
-        # =================================================
-        # CALENDÁRIO
-        # =================================================
-        calendar = QCalendarWidget()
-        calendar.setMinimumDate(QDate.currentDate())
-        calendar.setVerticalHeaderFormat(
-            QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
-
-        calendar.setStyleSheet("""
-            QCalendarWidget QWidget {
-                alternate-background-color: #F8FAFC;
-            }
-            QCalendarWidget QAbstractItemView:enabled {
-                background-color: #FFFFFF;
-                color: #172033;
-                font-size: 14px;
-            }
-            /* A REGRA DE OURO: Força a célula selecionada a mudar de cor */
-            QCalendarWidget QAbstractItemView::item:selected {
-                background-color: #E2E8F0;
-                color: #174EA6;
-                font-weight: bold;
-            }
-            QCalendarWidget QAbstractItemView:disabled {
-                color: #CBD5E1;
-            }
-            QCalendarWidget QWidget#qt_calendar_navigationbar {
-                background-color: #F1F5F9;
-                border-bottom: 1px solid #E2E8F0;
-                padding: 4px;
-            }
-            QCalendarWidget QToolButton {
-                color: #1E293B;
-                font-weight: bold;
-                background: transparent;
-                border: none;
-            }
-            QCalendarWidget QToolButton:hover {
-                background-color: #E2E8F0;
-                border-radius: 4px;
-            }
-        """)
-
-        # Configura as cores dos dias
-        header_format = QTextCharFormat()
-        header_format.setForeground(QColor("#64748B"))
-        header_format.setFontWeight(QFont.Bold)
-        calendar.setHeaderTextFormat(header_format)
-
-        normal_format = QTextCharFormat()
-        normal_format.setForeground(QColor("#172033"))
-        weekend_format = QTextCharFormat()
-        weekend_format.setForeground(QColor("#DC2626"))
-
-        calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend_format)
-        calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend_format)
-        for day in [Qt.DayOfWeek.Monday, Qt.DayOfWeek.Tuesday, Qt.DayOfWeek.Wednesday, Qt.DayOfWeek.Thursday, Qt.DayOfWeek.Friday]:
-            calendar.setWeekdayTextFormat(day, normal_format)
-
-        layout.addWidget(calendar)
-
-        # =================================================
-        # SELETOR DE HORÁRIO
-        # =================================================
-        time_layout = QHBoxLayout()
-        time_label = QLabel("Horário da Entrevista:")
-        time_label.setStyleSheet("font-weight: bold; color: #172033;")
-
-        time_edit = QTimeEdit()
-        time_edit.setTime(QTime(14, 0))
-        time_edit.setDisplayFormat("HH:mm")
-        time_edit.setFixedSize(120, 36)
-
-        # Criação de triângulos via CSS puro para as setinhas aparecerem nítidas
-        time_edit.setStyleSheet("""
-            QTimeEdit {
-                background: #FFFFFF;
-                color: #172033;
-                border: 1px solid #CBD5E1;
-                border-radius: 6px;
-                padding: 4px 12px;
-                font-size: 15px;
-                font-weight: bold;
-            }
-            QTimeEdit::up-button, QTimeEdit::down-button {
-                width: 26px;
-                background: #F8FAFC;
-                border-left: 1px solid #CBD5E1;
-            }
-            QTimeEdit::up-button:hover, QTimeEdit::down-button:hover {
-                background: #E2E8F0;
-            }
-            /* Setinha para cima */
-            QTimeEdit::up-arrow {
-                width: 0; height: 0;
-                border-left: 5px solid transparent;
-                border-right: 5px solid transparent;
-                border-bottom: 5px solid #475569; 
-            }
-            /* Setinha para baixo */
-            QTimeEdit::down-arrow {
-                width: 0; height: 0;
-                border-left: 5px solid transparent;
-                border-right: 5px solid transparent;
-                border-top: 5px solid #475569;
-            }
-        """)
-
-        time_layout.addWidget(time_label)
-        time_layout.addWidget(time_edit)
-        time_layout.addStretch()
-        layout.addLayout(time_layout)
-
-        # =================================================
-        # RODAPÉ E LÓGICA DE CONFIRMAÇÃO
-        # =================================================
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-
-        cancel = QPushButton("Cancelar")
-        cancel.setObjectName("secondaryButton")
-        cancel.setMinimumWidth(100)
-        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        cancel.clicked.connect(dialog.reject)
-
-        confirm = QPushButton("Confirmar e Notificar")
-        confirm.setObjectName("primaryButton")
-        confirm.setMinimumWidth(160)
-        confirm.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        def on_confirm():
-            data_selecionada = calendar.selectedDate().toString("dd/MM/yyyy")
-            hora_selecionada = time_edit.time().toString("HH:mm")
-
-            try:
-                atualizar_status_triagem(
-                    item.get("id"), "Aguardando_confirmacao")
-            except Exception:
-                pass
-
-            numero_cliente = item.get("telefone", "Telefone não registado")
-            pet = item.get('animal_interesse', 'o animal escolhido')
-
-            mensagem_simulada = (
-                f"Mensagem enviada com sucesso para o número {numero_cliente}:\n\n"
-                f"💬 'Olá, {item.get('nome')}! A ONG Abrace aprovou a sua fase inicial e gostaríamos "
-                f"de agendar a sua entrevista para adoção de {pet} no dia {data_selecionada} às {hora_selecionada}. "
-                f"Por favor, confirme a sua disponibilidade.'"
-            )
-
-            QMessageBox.information(
-                dialog, "Entrevista Agendada", mensagem_simulada)
-
-            dialog.accept()
-            self.load_data()
-
-        confirm.clicked.connect(on_confirm)
-
-        buttons.addWidget(cancel)
-        buttons.addWidget(confirm)
-        layout.addLayout(buttons)
-
-        dialog.exec()
     # =========================================================
     # AUXILIARES E FILTROS
     # =========================================================
