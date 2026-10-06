@@ -264,34 +264,71 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
     confirm.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def on_confirm():
-        data_selecionada = calendar.selectedDate().toString("dd/MM/yyyy")
-        hora_selecionada = time_edit.time().toString("HH:mm")
+            from urllib.parse import urlencode
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            
+            data_selecionada = calendar.selectedDate().toString("dd/MM/yyyy")
+            hora_selecionada = time_edit.time().toString("HH:mm")
+            
+            # 1. Atualizar banco de dados
+            try:
+                atualizar_status_triagem(item.get("id"), "Aguardando_confirmacao")
+            except Exception:
+                pass
+            
+            # 2. Simular envio de WhatsApp
+            numero_cliente = item.get("telefone", "Telefone não registado")
+            pet = item.get('animal_interesse', 'o animal escolhido')
+            
+            mensagem_simulada = (
+                f"Mensagem enviada com sucesso para o número {numero_cliente}:\n\n"
+                f"💬 'Olá, {item.get('nome')}! A ONG Abrace aprovou a sua fase inicial e gostaríamos "
+                f"de agendar a sua entrevista para adoção de {pet} no dia {data_selecionada} às {hora_selecionada}. "
+                f"Por favor, confirme a sua disponibilidade.'"
+            )
+            
+            QMessageBox.information(dialog, "Entrevista Agendada", mensagem_simulada)
+            
+            # =================================================
+            # 3. EXPORTAR PARA GOOGLE CALENDAR
+            # =================================================
+            resposta_calendar = QMessageBox.question(
+                dialog,
+                "Google Agenda",
+                "Deseja adicionar esta entrevista ao seu Google Agenda no navegador?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            
+            if resposta_calendar == QMessageBox.StandardButton.Yes:
+                # O Google exige o formato YYYYMMDDTHHmmSS
+                data_google = calendar.selectedDate().toString("yyyyMMdd")
+                hora_inicio = time_edit.time().toString("HHmm00")
+                
+                # Adiciona 1 hora automaticamente para a duração da entrevista
+                hora_fim = time_edit.time().addSecs(3600).toString("HHmm00")
+                
+                titulo = f"Entrevista de Adoção: {item.get('nome')}"
+                descricao = f"Entrevista presencial/online de triagem.\nPet de interesse: {pet}\nContato: {numero_cliente}"
+                
+                params = {
+                    "action": "TEMPLATE",
+                    "text": titulo,
+                    "details": descricao,
+                    "dates": f"{data_google}T{hora_inicio}/{data_google}T{hora_fim}"
+                }
+                
+                # Monta a URL e abre no navegador padrão do PC
+                url_google = "https://calendar.google.com/calendar/render?" + urlencode(params)
+                QDesktopServices.openUrl(QUrl(url_google))
 
-        try:
-            atualizar_status_triagem(item.get("id"), "Aguardando_confirmacao")
-        except Exception:
-            pass
-
-        numero_cliente = item.get("telefone", "Telefone não registado")
-        pet = item.get('animal_interesse', 'o animal escolhido')
-
-        mensagem_simulada = (
-            f"Mensagem enviada com sucesso para o número {numero_cliente}:\n\n"
-            f"💬 'Olá, {item.get('nome')}! A ONG Abrace aprovou a sua fase inicial e gostaríamos "
-            f"de agendar a sua entrevista para adoção de {pet} no dia {data_selecionada} às {hora_selecionada}. "
-            f"Por favor, confirme a sua disponibilidade.'"
-        )
-
-        QMessageBox.information(dialog, "Entrevista Agendada", mensagem_simulada)
-
-        dialog.accept()
-        if on_success_callback:
-            on_success_callback()
-
-    confirm.clicked.connect(on_confirm)
+            dialog.accept()
+            if on_success_callback:
+                on_success_callback()
 
     buttons.addWidget(cancel)
     buttons.addWidget(confirm)
+    confirm.clicked.connect(on_confirm)
     layout.addLayout(buttons)
 
     dialog.exec()

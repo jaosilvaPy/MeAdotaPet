@@ -1,3 +1,5 @@
+from components.home_dialogs import show_view_record_dialog, show_schedule_interview_dialog, show_view_record_dialog, show_schedule_interview_dialog
+
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import Qt
@@ -18,8 +20,6 @@ try:
 except ImportError:
     def listar_interessados(): return []
     def atualizar_status_triagem(id, status): pass
-
-from components.home_dialogs import show_view_record_dialog, show_schedule_interview_dialog
 
 
 class DashboardHome(QWidget):
@@ -479,26 +479,23 @@ class DashboardHome(QWidget):
         # ---------------------------------------------
         # 5. Botões de Ação (Ajuste de Padding)
         # ---------------------------------------------
+        # ---------------------------------------------
+        # 5. Botões de Ação
+        # ---------------------------------------------
         footer = QHBoxLayout()
         footer.setSpacing(8)
-
+        
         acoes = [
-            ("👁️", "#F3F4F6", "#374151", lambda checked=False,
-             tgt=item: self._view_record(tgt)),
-            ("✉️", "#DBEAFE", "#1D4ED8", lambda checked=False,
-             tgt=item: self._send_message(tgt)),
-            ("✏️", "#FEF3C7", "#D97706", lambda checked=False,
-             tgt=item: self._edit_record(tgt)),
-            ("📅", "#FEE2E2", "#DC2626", lambda checked=False,
-             tgt=item: self._schedule_interview(tgt)),
+            ("👁️", "#F3F4F6", "#374151", lambda checked=False, tgt=item: show_view_record_dialog(self, tgt)),
+            ("✉️", "#DBEAFE", "#1D4ED8", lambda checked=False, tgt=item: self._send_message(tgt)),
+            ("✏️", "#FEF3C7", "#D97706", lambda checked=False, tgt=item: self._edit_record(tgt)),
+            ("📅", "#FEE2E2", "#DC2626", lambda checked=False, tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
         ]
-
+        
         for icon, bg, color, callback in acoes:
             btn = QPushButton(icon)
-            # Aumentado para 40x40
             btn.setFixedSize(40, 40)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            # Adicionado padding: 0px para o Windows não achatar o emoji
             btn.setStyleSheet(f"""
                 QPushButton {{
                     background: {bg}; 
@@ -511,7 +508,7 @@ class DashboardHome(QWidget):
             """)
             btn.clicked.connect(callback)
             footer.addWidget(btn)
-
+            
         footer.addStretch()
         card_layout.addLayout(footer)
 
@@ -535,7 +532,8 @@ class DashboardHome(QWidget):
             None, "Editar ficha", f"Ficha de {item.get('nome')} pronta para edicao.")
 
     def _schedule_interview(self, item):
-        show_schedule_interview_dialog(self, item, on_success_callback=self.load_data)
+        show_schedule_interview_dialog(
+            self, item, on_success_callback=self.load_data)
 
     # =========================================================
     # AUXILIARES E FILTROS
