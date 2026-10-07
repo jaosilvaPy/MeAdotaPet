@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from screens.formularios import FormulariosPage
 from screens.home import DashboardHome
 from screens.adotantes import AdotantesPage
+from screens.admin import AdminPage
 from screens.login import LoginPage
 from services.supabase_client import MOCK_MODE, supabase
 
@@ -33,7 +34,7 @@ COLORS = {
 }
 
 class Sidebar(QFrame):
-    def __init__(self, on_navigate, on_logout):
+    def __init__(self, on_navigate, on_logout, usuario=None):
         super().__init__()
         self.setObjectName("sidebar")
         self.setFixedWidth(256)
@@ -53,6 +54,8 @@ class Sidebar(QFrame):
             ("formularios", "▤  Formularios recebidos"),
             ("adotantes", "♙  Historico de adotantes"),
         ]
+        if isinstance(usuario, dict) and usuario.get("role") == "admin":
+            entries.append(("admin", "⚙  Administração"))
 
         for key, label in entries:
             button = QPushButton(label)
@@ -933,6 +936,8 @@ class MainWindow(QMainWindow):
             "formularios": FormulariosPage(),
             "adotantes": AdotantesPage(),
         }
+        if self.usuario.get("role") == "admin":
+            self.pages["admin"] = AdminPage(self.usuario)
 
         for page in self.pages.values():
             self.stack.addWidget(
@@ -947,6 +952,7 @@ class MainWindow(QMainWindow):
             Sidebar(
                 self._navigate,
                 self._logout,
+                self.usuario,
             )
         )
 
