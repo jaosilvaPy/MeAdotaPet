@@ -4,6 +4,15 @@ from services.mock_data import MOCK_INTERESSADOS
 from services.supabase_client import MOCK_MODE, supabase
 
 _mock_db = copy.deepcopy(MOCK_INTERESSADOS)
+_CAMPOS_EDITAVEIS = {
+    "nome",
+    "email",
+    "telefone",
+    "animal_interesse",
+    "animal_detalhes",
+    "status",
+    "status_triagem",
+}
 
 
 def listar_interessados():
@@ -31,3 +40,40 @@ def atualizar_status_triagem(interessado_id,status_triagem):
         raise ValueError("Interessado não encontrado.")
     supabase.table("interessados").update(
         {"status_triagem": status_triagem}).eq("id",interessado_id).execute()
+
+
+def atualizar_interessado(interessado, dados):
+    campos_invalidos = set(dados) - _CAMPOS_EDITAVEIS
+    if campos_invalidos:
+        raise ValueError("A ficha contém campos que não podem ser editados.")
+    if not dados:
+        raise ValueError("Informe ao menos um campo para atualizar.")
+
+    if MOCK_MODE:
+        interessado_id = interessado.get("id")
+        alvo = next(
+            (
+                item
+                for item in _mock_db
+                if item is interessado
+                or (interessado_id and item.get("id") == interessado_id)
+            ),
+            None,
+        )
+        if alvo is None:
+            raise ValueError("Adotante não encontrado.")
+        alvo.update(dados)
+        return
+
+    interessado_id = interessado.get("id")
+    if not interessado_id:
+        raise ValueError("O cadastro não possui identificador para atualização.")
+    result = (
+        supabase.table("interessados")
+        .update(dados)
+        .eq("id", interessado_id)
+        .select("id")
+        .execute()
+    )
+    if not result.data:
+        raise ValueError("Adotante não encontrado para atualização.")

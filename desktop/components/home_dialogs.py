@@ -1,14 +1,163 @@
+import re
+import unicodedata
+
 from PySide6.QtCore import Qt, QDate, QTime
 from PySide6.QtGui import QTextCharFormat, QColor, QFont
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, 
-    QLabel, QCalendarWidget, QTimeEdit, QMessageBox, QTextBrowser
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QVBoxLayout,
+    QHBoxLayout, QPushButton, QLabel, QCalendarWidget, QTimeEdit,
+    QMessageBox, QTextBrowser, QLineEdit,
 )
 
-try:
-    from services.interessados_service import atualizar_status_triagem
-except ImportError:
-    def atualizar_status_triagem(id, status): pass
+from services.interessados_service import (
+    atualizar_interessado,
+    atualizar_status_triagem,
+)
+
+
+def show_edit_record_dialog(parent, item, on_success_callback=None):
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(f"Editar ficha - {item.get('nome', 'Adotante')}")
+    dialog.setMinimumWidth(500)
+    dialog.setModal(True)
+    dialog.setStyleSheet("QDialog { background: #F5F7FA; }")
+
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 24, 24, 24)
+    layout.setSpacing(16)
+
+    title = QLabel("Editar ficha do adotante")
+    title.setStyleSheet("font-size: 20px; font-weight: 800; color: #172033;")
+    layout.addWidget(title)
+
+    subtitle = QLabel(
+        "Atualize os dados de contato, interesse e andamento da triagem."
+    )
+    subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
+    layout.addWidget(subtitle)
+
+    form = QFormLayout()
+    form.setVerticalSpacing(12)
+    nome = QLineEdit(str(item.get("nome") or ""))
+    nome.setObjectName("editAdopterName")
+    email = QLineEdit(str(item.get("email") or ""))
+    email.setObjectName("editAdopterEmail")
+    telefone = QLineEdit(str(_get_applicant_phone(item) or ""))
+    telefone.setObjectName("editAdopterPhone")
+    telefone.setPlaceholderText("(DDD) 9XXXX-XXXX")
+    animal_interesse = QLineEdit(str(item.get("animal_interesse") or ""))
+    animal_interesse.setObjectName("editAdopterAnimal")
+    animal_detalhes = QLineEdit(str(item.get("animal_detalhes") or ""))
+    animal_detalhes.setObjectName("editAdopterAnimalDetails")
+
+    status = QComboBox()
+    status.setObjectName("editAdopterStatus")
+    status_options = (
+        ("Em análise", "em_analise"),
+        ("Aprovado", "aprovado"),
+        ("Recusado", "recusado"),
+    )
+    _populate_combo(status, status_options, item.get("status"))
+
+    status_triagem = QComboBox()
+    status_triagem.setObjectName("editAdopterTriageStatus")
+    triagem_options = (
+        ("Pendente", "pendente"),
+        ("Iniciada", "iniciada"),
+        ("Completa", "completa"),
+        ("Aguardando confirmação", "Aguardando_confirmacao"),
+    )
+    _populate_combo(status_triagem, triagem_options, item.get("status_triagem"))
+
+    form.addRow("Nome completo", nome)
+    form.addRow("E-mail", email)
+    form.addRow("Telefone / WhatsApp", telefone)
+    form.addRow("Animal de interesse", animal_interesse)
+    form.addRow("Detalhes do animal", animal_detalhes)
+    form.addRow("Status do processo", status)
+    form.addRow("Etapa da triagem", status_triagem)
+    layout.addLayout(form)
+
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Save
+        | QDialogButtonBox.StandardButton.Cancel
+    )
+    buttons.button(QDialogButtonBox.StandardButton.Save).setText("Salvar alterações")
+
+    def validate_and_accept():
+        if not nome.text().strip() or "@" not in email.text().strip():
+            QMessageBox.warning(
+                dialog,
+                "Dados inválidos",
+                "Informe o nome completo e um e-mail válido.",
+            )
+            return
+        dialog.accept()
+
+    buttons.accepted.connect(validate_and_accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return
+
+    nome_value = nome.text().strip()
+    email_value = email.text().strip()
+    dados = {
+        "nome": nome_value,
+        "email": email_value,
+        "telefone": telefone.text().strip(),
+        "animal_interesse": animal_interesse.text().strip(),
+        "animal_detalhes": animal_detalhes.text().strip(),
+        "status": status.currentData(),
+        "status_triagem": status_triagem.currentData(),
+    }
+    try:
+        atualizar_interessado(item, dados)
+    except Exception as error:
+        QMessageBox.critical(parent, "Erro ao salvar ficha", str(error))
+        return
+
+    QMessageBox.information(parent, "Ficha atualizada", "As alterações foram salvas.")
+    if on_success_callback:
+        on_success_callback()
+
+
+def _populate_combo(combo, options, current_value):
+    for label, value in options:
+        combo.addItem(label, value)
+    if current_value and combo.findData(current_value) == -1:
+        combo.addItem(str(current_value).replace("_", " ").title(), current_value)
+    combo.setCurrentIndex(max(0, combo.findData(current_value)))
+
+
+def _get_applicant_phone(item):
+    phone = item.get("telefone") or item.get("telefone_whatsapp")
+    if phone:
+        return phone
+
+    answers = item.get("respostas_formulario")
+    if not isinstance(answers, dict):
+        return ""
+    for key, value in answers.items():
+        normalized_key = unicodedata.normalize("NFKD", str(key))
+        normalized_key = "".join(
+            char for char in normalized_key
+            if not unicodedata.combining(char)
+        ).casefold()
+        normalized_key = re.sub(r"[^a-z0-9]", "", normalized_key)
+        if (
+            normalized_key in {"telefone", "whatsapp", "telefonewhatsapp"}
+            or (
+                "contato" in normalized_key
+                and ("telefone" in normalized_key or "whatsapp" in normalized_key)
+            )
+        ) and value:
+            if isinstance(value, (list, tuple)):
+                return value[0] if value else ""
+            return value
+    return ""
+
 
 def show_view_record_dialog(parent, item):
     janela = QDialog(parent)

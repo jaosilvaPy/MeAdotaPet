@@ -182,7 +182,7 @@ class AdminPage(QWidget):
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(
-            ["USUÁRIO", "CARGO", "PERFIL", "CRIADO EM", "GERENCIAR"]
+            ["USUÁRIO", "CARGO", "PERFIL", "DATA DE CADASTRO", "GERENCIAR"]
         )
         self.table.setSelectionBehavior(
             QTableWidget.SelectionBehavior.SelectRows
@@ -197,10 +197,10 @@ class AdminPage(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         header.setStretchLastSection(False)
-        self.table.setColumnWidth(0, 340)
-        self.table.setColumnWidth(1, 150)
-        self.table.setColumnWidth(2, 150)
-        self.table.setColumnWidth(3, 155)
+        self.table.setColumnWidth(0, 320)
+        self.table.setColumnWidth(1, 145)
+        self.table.setColumnWidth(2, 145)
+        self.table.setColumnWidth(3, 170)
         self.table.setColumnWidth(4, 250)
         self.table.setStyleSheet(
             """
@@ -219,6 +219,24 @@ class AdminPage(QWidget):
                 padding: 12px 14px;
                 font-size: 10px;
                 font-weight: 700;
+            }
+            """
+        )
+        self.table.verticalScrollBar().setStyleSheet(
+            """
+            QScrollBar:vertical {
+                background: #F8FAFC;
+                width: 10px;
+                margin: 2px;
+                border: none;
+            }
+            QScrollBar::handle:vertical {
+                background: #CBD5E1;
+                min-height: 28px;
+                border-radius: 5px;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                height: 0;
             }
             """
         )
@@ -287,16 +305,41 @@ class AdminPage(QWidget):
         for row, funcionario in enumerate(funcionarios_visiveis):
             self.table.setRowHeight(row, 76)
             self.table.setCellWidget(row, 0, self._create_user_cell(funcionario))
-            for column, value in (
-                (1, funcionario.get("cargo") or "—"),
-                (2, role_names.get(funcionario.get("role"), "—")),
-                (3, self._format_created_at(funcionario.get("created_at"))),
-            ):
-                item = QTableWidgetItem(str(value))
-                item.setTextAlignment(
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                )
-                self.table.setItem(row, column, item)
+            self.table.setCellWidget(
+                row,
+                1,
+                self._create_tag_cell(
+                    funcionario.get("cargo") or "Cargo não definido",
+                    "#F1F5F9",
+                    "#475569",
+                ),
+            )
+            role = funcionario.get("role")
+            role_colors = {
+                "admin": ("#EEF2FF", "#4338CA"),
+                "atendente": ("#ECFDF5", "#047857"),
+                "voluntario": ("#FFF7ED", "#C2410C"),
+            }
+            role_background, role_foreground = role_colors.get(
+                role, ("#F1F5F9", "#475569")
+            )
+            self.table.setCellWidget(
+                row,
+                2,
+                self._create_tag_cell(
+                    role_names.get(role, "Não definido"),
+                    role_background,
+                    role_foreground,
+                ),
+            )
+            created_at = QTableWidgetItem(
+                self._format_created_at(funcionario.get("created_at"))
+            )
+            created_at.setTextAlignment(
+                Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter
+            )
+            created_at.setForeground(Qt.GlobalColor.darkGray)
+            self.table.setItem(row, 3, created_at)
 
             actions = QWidget()
             actions_layout = QHBoxLayout(actions)
@@ -326,6 +369,31 @@ class AdminPage(QWidget):
             actions_layout.addWidget(remove_button)
             actions_layout.addStretch()
             self.table.setCellWidget(row, 4, actions)
+
+    @staticmethod
+    def _create_tag_cell(text, background, foreground):
+        cell = QWidget()
+        layout = QHBoxLayout(cell)
+        layout.setContentsMargins(12, 4, 8, 4)
+        layout.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+
+        tag = QLabel(str(text))
+        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tag.setStyleSheet(
+            f"""
+            QLabel {{
+                color: {foreground};
+                background: {background};
+                border: 1px solid {background};
+                border-radius: 12px;
+                padding: 6px 11px;
+                font-size: 11px;
+                font-weight: 700;
+            }}
+            """
+        )
+        layout.addWidget(tag)
+        return cell
 
     @staticmethod
     def _create_user_cell(funcionario):
@@ -371,9 +439,12 @@ class AdminPage(QWidget):
         if not value:
             return "—"
         try:
-            return date.fromisoformat(str(value)[:10]).strftime("%d/%m/%Y")
+            parsed_date = date.fromisoformat(
+                str(value).replace("Z", "+00:00")[:10]
+            )
+            return parsed_date.strftime("%d/%m/%Y")
         except (TypeError, ValueError):
-            return "—"
+            return str(value)[:10].replace("-", "/")
 
     def adicionar_funcionario(self):
         dialog = FuncionarioDialog(self)

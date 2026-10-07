@@ -2,7 +2,32 @@ from uuid import uuid4
 
 from services.supabase_client import MOCK_MODE, supabase
 
-_mock_funcionarios = []
+_mock_funcionarios = [
+    {
+        "id": "demo-admin-001",
+        "nome": "Ana Souza (Teste)",
+        "email": "ana.admin@example.org",
+        "cargo": "Coordenação",
+        "role": "admin",
+        "created_at": "2026-10-01T09:00:00+00:00",
+    },
+    {
+        "id": "demo-atendente-001",
+        "nome": "Bruno Lima (Teste)",
+        "email": "bruno.atendimento@example.org",
+        "cargo": "Atendimento",
+        "role": "atendente",
+        "created_at": "2026-10-03T10:30:00+00:00",
+    },
+    {
+        "id": "demo-voluntario-001",
+        "nome": "Clara Reis (Teste)",
+        "email": "clara.voluntaria@example.org",
+        "cargo": "Apoio voluntário",
+        "role": "voluntario",
+        "created_at": "2026-10-06T14:15:00+00:00",
+    },
+]
 
 
 def listar_funcionarios():
