@@ -1,7 +1,3 @@
-import re
-import unicodedata
-from urllib.parse import urlencode
-
 from components.home_dialogs import (
     show_edit_record_dialog,
     show_schedule_interview_dialog,
@@ -9,8 +5,7 @@ from components.home_dialogs import (
 )
 from datetime import datetime, timedelta
 
-from PySide6.QtCore import Qt
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -25,6 +20,7 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 from services.interessados_service import listar_interessados
+from services.whatsapp import build_whatsapp_url
 
 
 class DashboardHome(QWidget):
@@ -547,40 +543,7 @@ class DashboardHome(QWidget):
 
     @staticmethod
     def _whatsapp_url(item):
-        phone = item.get("telefone") or item.get("telefone_whatsapp")
-        if not phone and isinstance(item.get("respostas_formulario"), dict):
-            for key, value in item["respostas_formulario"].items():
-                normalized_key = unicodedata.normalize("NFKD", str(key))
-                normalized_key = "".join(
-                    char for char in normalized_key
-                    if not unicodedata.combining(char)
-                ).casefold()
-                normalized_key = re.sub(r"[^a-z0-9]", "", normalized_key)
-                if (
-                    normalized_key in {"telefone", "whatsapp", "telefonewhatsapp"}
-                    or (
-                        "contato" in normalized_key
-                        and ("telefone" in normalized_key or "whatsapp" in normalized_key)
-                    )
-                ):
-                    phone = value[0] if isinstance(value, (list, tuple)) and value else value
-                    if phone:
-                        break
-
-        digits = re.sub(r"\D", "", str(phone or ""))
-        if digits.startswith("00"):
-            digits = digits[2:]
-        if len(digits) in {10, 11}:
-            digits = f"55{digits}"
-        elif not (
-            digits.startswith("55")
-            and len(digits) in {12, 13}
-        ):
-            raise ValueError(
-                "O cadastro não contém um telefone/WhatsApp válido. "
-                "Edite a ficha e informe o número com DDD."
-            )
-        return "https://web.whatsapp.com/send?" + urlencode({"phone": digits})
+        return build_whatsapp_url(item)
 
     def _edit_record(self, item):
         show_edit_record_dialog(self, item, self.load_data)

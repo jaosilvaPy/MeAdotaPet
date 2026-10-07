@@ -1,5 +1,4 @@
-import re
-import unicodedata
+from urllib.parse import urlencode
 
 from PySide6.QtCore import Qt, QDate, QTime
 from PySide6.QtGui import QTextCharFormat, QColor, QFont
@@ -13,6 +12,7 @@ from services.interessados_service import (
     atualizar_interessado,
     atualizar_status_triagem,
 )
+from services.whatsapp import build_whatsapp_url, get_applicant_phone
 
 
 def show_edit_record_dialog(parent, item, on_success_callback=None):
@@ -42,7 +42,7 @@ def show_edit_record_dialog(parent, item, on_success_callback=None):
     nome.setObjectName("editAdopterName")
     email = QLineEdit(str(item.get("email") or ""))
     email.setObjectName("editAdopterEmail")
-    telefone = QLineEdit(str(_get_applicant_phone(item) or ""))
+    telefone = QLineEdit(str(get_applicant_phone(item) or ""))
     telefone.setObjectName("editAdopterPhone")
     telefone.setPlaceholderText("(DDD) 9XXXX-XXXX")
     animal_interesse = QLineEdit(str(item.get("animal_interesse") or ""))
@@ -129,34 +129,6 @@ def _populate_combo(combo, options, current_value):
     if current_value and combo.findData(current_value) == -1:
         combo.addItem(str(current_value).replace("_", " ").title(), current_value)
     combo.setCurrentIndex(max(0, combo.findData(current_value)))
-
-
-def _get_applicant_phone(item):
-    phone = item.get("telefone") or item.get("telefone_whatsapp")
-    if phone:
-        return phone
-
-    answers = item.get("respostas_formulario")
-    if not isinstance(answers, dict):
-        return ""
-    for key, value in answers.items():
-        normalized_key = unicodedata.normalize("NFKD", str(key))
-        normalized_key = "".join(
-            char for char in normalized_key
-            if not unicodedata.combining(char)
-        ).casefold()
-        normalized_key = re.sub(r"[^a-z0-9]", "", normalized_key)
-        if (
-            normalized_key in {"telefone", "whatsapp", "telefonewhatsapp"}
-            or (
-                "contato" in normalized_key
-                and ("telefone" in normalized_key or "whatsapp" in normalized_key)
-            )
-        ) and value:
-            if isinstance(value, (list, tuple)):
-                return value[0] if value else ""
-            return value
-    return ""
 
 
 def show_view_record_dialog(parent, item):
@@ -413,31 +385,53 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
     confirm.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def on_confirm():
-            from urllib.parse import urlencode
             from PySide6.QtGui import QDesktopServices
             from PySide6.QtCore import QUrl
             
             data_selecionada = calendar.selectedDate().toString("dd/MM/yyyy")
             hora_selecionada = time_edit.time().toString("HH:mm")
-            
-            # 1. Atualizar banco de dados
-            try:
-                atualizar_status_triagem(item.get("id"), "Aguardando_confirmacao")
-            except Exception:
-                pass
-            
-            # 2. Simular envio de WhatsApp
-            numero_cliente = item.get("telefone", "Telefone não registado")
-            pet = item.get('animal_interesse', 'o animal escolhido')
-            
-            mensagem_simulada = (
-                f"Mensagem enviada com sucesso para o número {numero_cliente}:\n\n"
-                f"💬 'Olá, {item.get('nome')}! A ONG Abrace aprovou a sua fase inicial e gostaríamos "
-                f"de agendar a sua entrevista para adoção de {pet} no dia {data_selecionada} às {hora_selecionada}. "
-                f"Por favor, confirme a sua disponibilidade.'"
+
+            numero_cliente = get_applicant_phone(item)
+            pet = item.get("animal_interesse", "o animal escolhido")
+            mensagem = (
+                f"Olá, {item.get('nome', 'tudo bem')}! A ONG Abrace aprovou a sua "
+                f"fase inicial e sua entrevista para adoção de {pet} foi agendada "
+                f"para o dia {data_selecionada} às {hora_selecionada}. "
+                "Por favor, confirme sua disponibilidade."
             )
-            
-            QMessageBox.information(dialog, "Entrevista Agendada", mensagem_simulada)
+            try:
+                whatsapp_url = build_whatsapp_url(item, mensagem)
+            except ValueError as error:
+                QMessageBox.warning(dialog, "WhatsApp indisponível", str(error))
+                return
+
+            try:
+                atualizar_status_triagem(
+                    item.get("id"),
+                    "Aguardando_confirmacao",
+                )
+            except Exception as error:
+                QMessageBox.critical(
+                    dialog,
+                    "Erro ao atualizar agendamento",
+                    f"Não foi possível atualizar o status da triagem: {error}",
+                )
+                return
+
+            if not QDesktopServices.openUrl(QUrl(whatsapp_url)):
+                QMessageBox.warning(
+                    dialog,
+                    "WhatsApp não aberto",
+                    "O agendamento foi atualizado, mas não foi possível abrir o "
+                    "WhatsApp Web. Verifique o navegador padrão.",
+                )
+            else:
+                QMessageBox.information(
+                    dialog,
+                    "Mensagem preparada no WhatsApp",
+                    "O WhatsApp Web foi aberto com o telefone e a mensagem "
+                    "preenchidos. Revise o texto e clique em Enviar.",
+                )
             
             # =================================================
             # 3. EXPORTAR PARA GOOGLE CALENDAR
@@ -458,7 +452,11 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
                 hora_fim = time_edit.time().addSecs(3600).toString("HHmm00")
                 
                 titulo = f"Entrevista de Adoção: {item.get('nome')}"
-                descricao = f"Entrevista presencial/online de triagem.\nPet de interesse: {pet}\nContato: {numero_cliente}"
+                descricao = (
+                    "Entrevista presencial/online de triagem.\n"
+                    f"Pet de interesse: {pet}\n"
+                    f"Contato: {numero_cliente}"
+                )
                 
                 params = {
                     "action": "TEMPLATE",
