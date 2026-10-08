@@ -21,6 +21,7 @@ from screens.formularios import FormulariosPage
 from screens.home import DashboardHome
 from screens.adotantes import AdotantesPage
 from screens.login import LoginPage
+from screens.animais import AnimaisPage
 from services.supabase_client import MOCK_MODE, supabase
 
 COLORS = {
@@ -52,6 +53,7 @@ class Sidebar(QFrame):
             ("inicio", "▦  Inicio"),
             ("formularios", "▤  Formularios recebidos"),
             ("adotantes", "♙  Historico de adotantes"),
+            ("animais", "♥  Catálogo de animais"),
         ]
 
         for key, label in entries:
@@ -932,6 +934,7 @@ class MainWindow(QMainWindow):
             "inicio": DashboardHome(),
             "formularios": FormulariosPage(),
             "adotantes": AdotantesPage(),
+            "animais": AnimaisPage(),
         }
 
         for page in self.pages.values():
