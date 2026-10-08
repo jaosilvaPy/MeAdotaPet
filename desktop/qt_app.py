@@ -22,6 +22,7 @@ from screens.home import DashboardHome
 from screens.adotantes import AdotantesPage
 from screens.admin import AdminPage
 from screens.login import LoginPage
+from screens.animais import AnimaisPage
 from services.supabase_client import MOCK_MODE, supabase
 
 COLORS = {
@@ -53,6 +54,7 @@ class Sidebar(QFrame):
             ("inicio", "▦  Inicio"),
             ("formularios", "▤  Formularios recebidos"),
             ("adotantes", "♙  Historico de adotantes"),
+            ("animais", "♥  Catálogo de animais"),
         ]
         if isinstance(usuario, dict) and usuario.get("role") == "admin":
             entries.append(("admin", "⚙  Administração"))
@@ -935,6 +937,7 @@ class MainWindow(QMainWindow):
             "inicio": DashboardHome(),
             "formularios": FormulariosPage(),
             "adotantes": AdotantesPage(),
+            "animais": AnimaisPage(),
         }
         if self.usuario.get("role") == "admin":
             self.pages["admin"] = AdminPage(self.usuario)

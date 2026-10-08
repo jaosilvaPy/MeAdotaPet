@@ -264,3 +264,45 @@ def listar_interessados():
         if "protocolo" not in item:
             item["protocolo"] = f"2026{i:03d}"
     return MOCK_INTERESSADOS
+
+MOCK_ANIMAIS = [
+    {
+        "id": "1",
+        "nome": "Bidu",
+        "especie": "Cachorro",
+        "status_disponibilidade": True,
+        "castrado": True,
+        "historico_vacinas": [{"vacina": "V10", "data": "2023-01-01"}],
+        "data_entrada": "2023-01-01",
+        "foto_url": "",
+        "tutor_temporario_nome": "",
+        "tutor_temporario_telefone": ""
+    },
+    {
+        "id": "2",
+        "nome": "Mimi",
+        "especie": "Gato",
+        "status_disponibilidade": True,
+        "castrado": True,
+        "historico_vacinas": [{"vacina": "V4", "data": "2023-05-10"}],
+        "data_entrada": "2023-05-15",
+        "foto_url": "",
+        "tutor_temporario_nome": "Maria Silva",
+        "tutor_temporario_telefone": "11999999999"
+    },
+    {
+        "id": "3",
+        "nome": "Rex",
+        "especie": "Cachorro",
+        "status_disponibilidade": False,
+        "castrado": False,
+        "historico_vacinas": [],
+        "data_entrada": "2024-02-20",
+        "foto_url": "",
+        "tutor_temporario_nome": "",
+        "tutor_temporario_telefone": ""
+    }
+]
+
+def listar_animais():
+    return MOCK_ANIMAIS
