@@ -1,4 +1,6 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -15,7 +17,12 @@ from PySide6.QtWidgets import (
     QCheckBox,
 )
 from datetime import datetime
-from services.animais_service import listar_animais, criar_animal, fazer_upload_foto
+from services.animais_service import (
+    atualizar_animal,
+    criar_animal,
+    fazer_upload_foto,
+    listar_animais,
+)
 
 class PetFormDialog(QDialog):
     def __init__(self, parent=None, pet_data=None):
@@ -137,12 +144,189 @@ class PetFormDialog(QDialog):
             QMessageBox.critical(self, "Erro", f"Ocorreu um erro ao salvar o animal:\n{str(e)}")
 
 
+class AnimalDetailDialog(QDialog):
+    def __init__(self, pet_data, parent=None):
+        super().__init__(parent)
+        self.pet_data = pet_data
+        self.setWindowTitle(f"Informações de {pet_data.get('nome', 'Animal')}")
+        self.setMinimumWidth(700)
+        self.setStyleSheet("""
+            QDialog { background: #FFFFFF; color: #172033; }
+            QLabel { color: #172033; }
+            QPushButton#primaryButton { background: #4263EB; color: white; border-radius: 6px; padding: 10px; font-weight: bold; }
+            QPushButton#secondaryButton { background: #F1F5F9; color: #475569; border-radius: 6px; padding: 10px; font-weight: bold; }
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
+
+        title = QLabel(pet_data.get("nome", "Animal sem nome"))
+        title.setStyleSheet("font-size: 22px; font-weight: 900; color: #1E293B;")
+        layout.addWidget(title)
+
+        content_layout = QHBoxLayout()
+        content_layout.setSpacing(20)
+
+        self.photo_label = QLabel()
+        self.photo_label.setFixedSize(260, 280)
+        self.photo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.photo_label.setWordWrap(True)
+        self.photo_label.setStyleSheet(
+            "background: #F1F5F9; color: #64748B; border-radius: 8px;"
+        )
+        content_layout.addWidget(self.photo_label)
+
+        info_layout = QVBoxLayout()
+        info_layout.setSpacing(12)
+        self.status_label = QLabel()
+        self.status_label.setStyleSheet(
+            "font-weight: bold; padding: 6px 10px; border-radius: 6px;"
+        )
+        info_layout.addWidget(self.status_label)
+
+        self._adicionar_detalhe(info_layout, "Espécie", pet_data.get("especie"))
+        self._adicionar_detalhe(
+            info_layout,
+            "Castrado", "Sim" if pet_data.get("castrado") else "Não"
+        )
+        data_entrada = pet_data.get("data_entrada")
+        if data_entrada:
+            try:
+                data_entrada = datetime.fromisoformat(
+                    str(data_entrada).replace("Z", "+00:00")
+                ).strftime("%d/%m/%Y")
+            except ValueError:
+                data_entrada = str(data_entrada)
+        self._adicionar_detalhe(
+            info_layout, "Data de entrada", data_entrada
+        )
+        info_layout.addStretch()
+        content_layout.addLayout(info_layout, 1)
+        layout.addLayout(content_layout)
+        self._carregar_foto()
+
+        layout.addStretch()
+        buttons = QHBoxLayout()
+        self.status_button = QPushButton()
+        self.status_button.setObjectName("primaryButton")
+        self.status_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.status_button.clicked.connect(self._alternar_disponibilidade)
+        buttons.addWidget(self.status_button)
+
+        close_button = QPushButton("Fechar")
+        close_button.setObjectName("secondaryButton")
+        close_button.clicked.connect(self.reject)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+        self._atualizar_status_visual()
+
+    def _adicionar_detalhe(self, layout, titulo, valor):
+        texto = str(valor).strip() if valor is not None else ""
+        detalhe = QLabel(f"{titulo}: {texto or 'Não informado'}")
+        detalhe.setWordWrap(True)
+        layout.addWidget(detalhe)
+
+    def _carregar_foto(self):
+        foto_url = str(self.pet_data.get("foto_url") or "").strip()
+        if not foto_url:
+            self.photo_label.setText("Foto não cadastrada.")
+            return
+
+        url = QUrl(foto_url)
+        if url.scheme() not in ("http", "https"):
+            self.photo_label.setText("Não foi possível carregar a foto.")
+            return
+
+        self.photo_label.setText("Carregando foto...")
+        self._network_manager = QNetworkAccessManager(self)
+        self._network_manager.finished.connect(self._foto_carregada)
+        self._network_manager.get(QNetworkRequest(url))
+
+    def _foto_carregada(self, reply):
+        try:
+            if reply.error() != QNetworkReply.NetworkError.NoError:
+                self.photo_label.setText("Não foi possível carregar a foto.")
+                return
+
+            foto = QPixmap()
+            if not foto.loadFromData(reply.readAll()):
+                self.photo_label.setText("O arquivo da foto é inválido.")
+                return
+
+            self.photo_label.setText("")
+            self.photo_label.setPixmap(
+                foto.scaled(
+                    self.photo_label.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        finally:
+            reply.deleteLater()
+
+    def _atualizar_status_visual(self):
+        disponivel = bool(self.pet_data.get("status_disponibilidade", False))
+        self.status_label.setText(
+            "Disponível para adoção" if disponivel else "Já adotado"
+        )
+        if disponivel:
+            self.status_label.setStyleSheet(
+                "color: #047857; background: #D1FAE5; "
+                "font-weight: bold; padding: 6px 10px; border-radius: 6px;"
+            )
+        else:
+            self.status_label.setStyleSheet(
+                "color: #B91C1C; background: #FEE2E2; "
+                "font-weight: bold; padding: 6px 10px; border-radius: 6px;"
+            )
+        self.status_button.setText(
+            "Marcar como adotado" if disponivel else "Marcar como disponível"
+        )
+
+    def _alternar_disponibilidade(self):
+        animal_id = self.pet_data.get("id")
+        if not animal_id:
+            QMessageBox.critical(
+                self, "Erro", "Não foi possível identificar o animal para atualização."
+            )
+            return
+
+        novo_status = not bool(
+            self.pet_data.get("status_disponibilidade", False)
+        )
+        try:
+            atualizar_animal(
+                animal_id, {"status_disponibilidade": novo_status}
+            )
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Erro",
+                f"Não foi possível atualizar a disponibilidade do animal:\n{error}",
+            )
+            return
+
+        self.pet_data["status_disponibilidade"] = novo_status
+        QMessageBox.information(
+            self,
+            "Status atualizado",
+            "Animal marcado como disponível."
+            if novo_status
+            else "Animal marcado como adotado.",
+        )
+        self.accept()
+
+
 class AnimalCard(QFrame):
+    clicked = Signal()
+
     def __init__(self, pet_data, parent=None):
         super().__init__(parent)
         self.pet_data = pet_data
         self.setObjectName("animalCard")
         self.setFixedSize(220, 280)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("""
             QFrame#animalCard {
                 background: #FFFFFF;
@@ -163,6 +347,7 @@ class AnimalCard(QFrame):
         foto_lbl.setStyleSheet("background: #F1F5F9; border-radius: 8px;")
         foto_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         foto_lbl.setText("📷 Sem foto")
+        foto_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         font = foto_lbl.font()
         font.setPointSize(12)
         font.setBold(True)
@@ -173,23 +358,34 @@ class AnimalCard(QFrame):
         # Nome
         nome_lbl = QLabel(pet_data.get("nome", "Sem Nome"))
         nome_lbl.setStyleSheet("font-size: 16px; font-weight: 800; color: #1E293B; margin-top: 8px;")
+        nome_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(nome_lbl)
 
         # Especie
         esp_lbl = QLabel(pet_data.get("especie", "Desconhecido"))
         esp_lbl.setStyleSheet("font-size: 13px; color: #64748B;")
+        esp_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(esp_lbl)
 
         layout.addStretch()
 
         # Status
         status_disp = pet_data.get("status_disponibilidade", False)
-        status_lbl = QLabel("Disponível" if status_disp else "Adotado/Indisponível")
+        status_lbl = QLabel("Disponível" if status_disp else "Adotado")
         color = "#10B981" if status_disp else "#EF4444"
         bg_color = "#D1FAE5" if status_disp else "#FEE2E2"
         status_lbl.setStyleSheet(f"color: {color}; background: {bg_color}; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;")
         status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        status_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(status_lbl)
+
+    def mouseReleaseEvent(self, event):
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self.rect().contains(event.position().toPoint())
+        ):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 class AnimaisPage(QWidget):
@@ -267,6 +463,7 @@ class AnimaisPage(QWidget):
 
         for pet in animais:
             card = AnimalCard(pet)
+            card.clicked.connect(lambda pet=pet: self._abrir_detalhes(pet))
             self.grid_layout.addWidget(card, row, col)
             col += 1
             if col >= max_cols:
@@ -277,4 +474,9 @@ class AnimaisPage(QWidget):
         dialog = PetFormDialog(self)
         if dialog.exec():
             # Refresh if needed
+            self._carregar_animais()
+
+    def _abrir_detalhes(self, pet):
+        dialog = AnimalDetailDialog(pet, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             self._carregar_animais()
