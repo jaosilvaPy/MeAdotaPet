@@ -1,8 +1,12 @@
-from components.home_dialogs import show_view_record_dialog, show_schedule_interview_dialog, show_view_record_dialog, show_schedule_interview_dialog
-
+from components.home_dialogs import (
+    show_edit_record_dialog,
+    show_schedule_interview_dialog,
+    show_view_record_dialog,
+)
 from datetime import datetime, timedelta
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -15,11 +19,8 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QFrame,
 )
-try:
-    from services.interessados_service import listar_interessados, atualizar_status_triagem
-except ImportError:
-    def listar_interessados(): return []
-    def atualizar_status_triagem(id, status): pass
+from services.interessados_service import listar_interessados
+from services.whatsapp import build_whatsapp_url
 
 
 class DashboardHome(QWidget):
@@ -487,7 +488,7 @@ class DashboardHome(QWidget):
         
         acoes = [
             ("👁️", "#F3F4F6", "#374151", lambda checked=False, tgt=item: show_view_record_dialog(self, tgt)),
-            ("✉️", "#DBEAFE", "#1D4ED8", lambda checked=False, tgt=item: self._send_message(tgt)),
+            ("💬", "#DCFCE7", "#15803D", lambda checked=False, tgt=item: self._send_message(tgt)),
             ("✏️", "#FEF3C7", "#D97706", lambda checked=False, tgt=item: self._edit_record(tgt)),
             ("📅", "#FEE2E2", "#DC2626", lambda checked=False, tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
         ]
@@ -496,6 +497,10 @@ class DashboardHome(QWidget):
             btn = QPushButton(icon)
             btn.setFixedSize(40, 40)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if icon == "💬":
+                btn.setToolTip("Abrir conversa no WhatsApp Web")
+            elif icon == "✏️":
+                btn.setToolTip("Editar ficha do adotante")
             btn.setStyleSheet(f"""
                 QPushButton {{
                     background: {bg}; 
@@ -523,13 +528,25 @@ class DashboardHome(QWidget):
 
     @staticmethod
     def _send_message(item):
-        QMessageBox.information(None, "Enviar mensagem",
-                                f"Mensagem preparada para {item.get('email')}.")
+        try:
+            url = DashboardHome._whatsapp_url(item)
+        except ValueError as error:
+            QMessageBox.warning(None, "WhatsApp indisponível", str(error))
+            return
+
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(
+                None,
+                "Não foi possível abrir o WhatsApp",
+                "Verifique se há um navegador configurado para abrir links.",
+            )
 
     @staticmethod
-    def _edit_record(item):
-        QMessageBox.information(
-            None, "Editar ficha", f"Ficha de {item.get('nome')} pronta para edicao.")
+    def _whatsapp_url(item):
+        return build_whatsapp_url(item)
+
+    def _edit_record(self, item):
+        show_edit_record_dialog(self, item, self.load_data)
 
     def _schedule_interview(self, item):
         show_schedule_interview_dialog(

@@ -1,14 +1,135 @@
+from urllib.parse import urlencode
+
 from PySide6.QtCore import Qt, QDate, QTime
 from PySide6.QtGui import QTextCharFormat, QColor, QFont
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, 
-    QLabel, QCalendarWidget, QTimeEdit, QMessageBox, QTextBrowser
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QVBoxLayout,
+    QHBoxLayout, QPushButton, QLabel, QCalendarWidget, QTimeEdit,
+    QMessageBox, QTextBrowser, QLineEdit,
 )
 
-try:
-    from services.interessados_service import atualizar_status_triagem
-except ImportError:
-    def atualizar_status_triagem(id, status): pass
+from services.interessados_service import (
+    atualizar_interessado,
+    atualizar_status_triagem,
+)
+from services.whatsapp import build_whatsapp_url, get_applicant_phone
+
+
+def show_edit_record_dialog(parent, item, on_success_callback=None):
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(f"Editar ficha - {item.get('nome', 'Adotante')}")
+    dialog.setMinimumWidth(500)
+    dialog.setModal(True)
+    dialog.setStyleSheet("QDialog { background: #F5F7FA; }")
+
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 24, 24, 24)
+    layout.setSpacing(16)
+
+    title = QLabel("Editar ficha do adotante")
+    title.setStyleSheet("font-size: 20px; font-weight: 800; color: #172033;")
+    layout.addWidget(title)
+
+    subtitle = QLabel(
+        "Atualize os dados de contato, interesse e andamento da triagem."
+    )
+    subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
+    layout.addWidget(subtitle)
+
+    form = QFormLayout()
+    form.setVerticalSpacing(12)
+    nome = QLineEdit(str(item.get("nome") or ""))
+    nome.setObjectName("editAdopterName")
+    email = QLineEdit(str(item.get("email") or ""))
+    email.setObjectName("editAdopterEmail")
+    telefone = QLineEdit(str(get_applicant_phone(item) or ""))
+    telefone.setObjectName("editAdopterPhone")
+    telefone.setPlaceholderText("(DDD) 9XXXX-XXXX")
+    animal_interesse = QLineEdit(str(item.get("animal_interesse") or ""))
+    animal_interesse.setObjectName("editAdopterAnimal")
+    animal_detalhes = QLineEdit(str(item.get("animal_detalhes") or ""))
+    animal_detalhes.setObjectName("editAdopterAnimalDetails")
+
+    status = QComboBox()
+    status.setObjectName("editAdopterStatus")
+    status_options = (
+        ("Em análise", "em_analise"),
+        ("Aprovado", "aprovado"),
+        ("Recusado", "recusado"),
+    )
+    _populate_combo(status, status_options, item.get("status"))
+
+    status_triagem = QComboBox()
+    status_triagem.setObjectName("editAdopterTriageStatus")
+    triagem_options = (
+        ("Pendente", "pendente"),
+        ("Iniciada", "iniciada"),
+        ("Completa", "completa"),
+        ("Aguardando confirmação", "Aguardando_confirmacao"),
+    )
+    _populate_combo(status_triagem, triagem_options, item.get("status_triagem"))
+
+    form.addRow("Nome completo", nome)
+    form.addRow("E-mail", email)
+    form.addRow("Telefone / WhatsApp", telefone)
+    form.addRow("Animal de interesse", animal_interesse)
+    form.addRow("Detalhes do animal", animal_detalhes)
+    form.addRow("Status do processo", status)
+    form.addRow("Etapa da triagem", status_triagem)
+    layout.addLayout(form)
+
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Save
+        | QDialogButtonBox.StandardButton.Cancel
+    )
+    buttons.button(QDialogButtonBox.StandardButton.Save).setText("Salvar alterações")
+
+    def validate_and_accept():
+        if not nome.text().strip() or "@" not in email.text().strip():
+            QMessageBox.warning(
+                dialog,
+                "Dados inválidos",
+                "Informe o nome completo e um e-mail válido.",
+            )
+            return
+        dialog.accept()
+
+    buttons.accepted.connect(validate_and_accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return
+
+    nome_value = nome.text().strip()
+    email_value = email.text().strip()
+    dados = {
+        "nome": nome_value,
+        "email": email_value,
+        "telefone": telefone.text().strip(),
+        "animal_interesse": animal_interesse.text().strip(),
+        "animal_detalhes": animal_detalhes.text().strip(),
+        "status": status.currentData(),
+        "status_triagem": status_triagem.currentData(),
+    }
+    try:
+        atualizar_interessado(item, dados)
+    except Exception as error:
+        QMessageBox.critical(parent, "Erro ao salvar ficha", str(error))
+        return
+
+    QMessageBox.information(parent, "Ficha atualizada", "As alterações foram salvas.")
+    if on_success_callback:
+        on_success_callback()
+
+
+def _populate_combo(combo, options, current_value):
+    for label, value in options:
+        combo.addItem(label, value)
+    if current_value and combo.findData(current_value) == -1:
+        combo.addItem(str(current_value).replace("_", " ").title(), current_value)
+    combo.setCurrentIndex(max(0, combo.findData(current_value)))
+
 
 def show_view_record_dialog(parent, item):
     janela = QDialog(parent)
@@ -264,31 +385,53 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
     confirm.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def on_confirm():
-            from urllib.parse import urlencode
             from PySide6.QtGui import QDesktopServices
             from PySide6.QtCore import QUrl
             
             data_selecionada = calendar.selectedDate().toString("dd/MM/yyyy")
             hora_selecionada = time_edit.time().toString("HH:mm")
-            
-            # 1. Atualizar banco de dados
-            try:
-                atualizar_status_triagem(item.get("id"), "Aguardando_confirmacao")
-            except Exception:
-                pass
-            
-            # 2. Simular envio de WhatsApp
-            numero_cliente = item.get("telefone", "Telefone não registado")
-            pet = item.get('animal_interesse', 'o animal escolhido')
-            
-            mensagem_simulada = (
-                f"Mensagem enviada com sucesso para o número {numero_cliente}:\n\n"
-                f"💬 'Olá, {item.get('nome')}! A ONG Abrace aprovou a sua fase inicial e gostaríamos "
-                f"de agendar a sua entrevista para adoção de {pet} no dia {data_selecionada} às {hora_selecionada}. "
-                f"Por favor, confirme a sua disponibilidade.'"
+
+            numero_cliente = get_applicant_phone(item)
+            pet = item.get("animal_interesse", "o animal escolhido")
+            mensagem = (
+                f"Olá, {item.get('nome', 'tudo bem')}! A ONG Abrace aprovou a sua "
+                f"fase inicial e sua entrevista para adoção de {pet} foi agendada "
+                f"para o dia {data_selecionada} às {hora_selecionada}. "
+                "Por favor, confirme sua disponibilidade."
             )
-            
-            QMessageBox.information(dialog, "Entrevista Agendada", mensagem_simulada)
+            try:
+                whatsapp_url = build_whatsapp_url(item, mensagem)
+            except ValueError as error:
+                QMessageBox.warning(dialog, "WhatsApp indisponível", str(error))
+                return
+
+            try:
+                atualizar_status_triagem(
+                    item.get("id"),
+                    "Aguardando_confirmacao",
+                )
+            except Exception as error:
+                QMessageBox.critical(
+                    dialog,
+                    "Erro ao atualizar agendamento",
+                    f"Não foi possível atualizar o status da triagem: {error}",
+                )
+                return
+
+            if not QDesktopServices.openUrl(QUrl(whatsapp_url)):
+                QMessageBox.warning(
+                    dialog,
+                    "WhatsApp não aberto",
+                    "O agendamento foi atualizado, mas não foi possível abrir o "
+                    "WhatsApp Web. Verifique o navegador padrão.",
+                )
+            else:
+                QMessageBox.information(
+                    dialog,
+                    "Mensagem preparada no WhatsApp",
+                    "O WhatsApp Web foi aberto com o telefone e a mensagem "
+                    "preenchidos. Revise o texto e clique em Enviar.",
+                )
             
             # =================================================
             # 3. EXPORTAR PARA GOOGLE CALENDAR
@@ -309,7 +452,11 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
                 hora_fim = time_edit.time().addSecs(3600).toString("HHmm00")
                 
                 titulo = f"Entrevista de Adoção: {item.get('nome')}"
-                descricao = f"Entrevista presencial/online de triagem.\nPet de interesse: {pet}\nContato: {numero_cliente}"
+                descricao = (
+                    "Entrevista presencial/online de triagem.\n"
+                    f"Pet de interesse: {pet}\n"
+                    f"Contato: {numero_cliente}"
+                )
                 
                 params = {
                     "action": "TEMPLATE",

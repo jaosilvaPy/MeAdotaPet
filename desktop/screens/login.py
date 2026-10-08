@@ -1,3 +1,5 @@
+import logging
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
@@ -176,7 +178,10 @@ class LoginPage(QWidget):
 
         if MOCK_MODE:
             self.on_success({
-                "email": email
+                "email": email,
+                "nome": email.split("@", 1)[0],
+                "cargo": "Administradora",
+                "role": "admin",
             })
             return
 
@@ -188,13 +193,29 @@ class LoginPage(QWidget):
                 }
             )
 
+            profile = (
+                supabase.table("usuarios_ong")
+                .select("nome, cargo, role")
+                .eq("id", str(result.user.id))
+                .single()
+                .execute()
+                .data
+            )
             self.on_success({
-                "email": result.user.email
+                **profile,
+                "id": str(result.user.id),
+                "email": result.user.email,
             })
 
         except Exception:
+            logging.error("Falha na autenticação ou leitura do perfil.")
+            try:
+                supabase.auth.sign_out()
+            except Exception:
+                logging.error("Falha ao encerrar sessão sem perfil válido.")
             self._show_error(
-                "E-mail ou senha inválidos."
+                "Não foi possível validar sua conta. Confira suas credenciais "
+                "e se seu perfil está cadastrado para acessar o sistema."
             )
 
     # =========================================================
