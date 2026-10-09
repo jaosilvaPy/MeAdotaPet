@@ -9,24 +9,37 @@
 
 function onSubmit(e) {
   // 1. Configurações da API do Supabase (Substitua pelas suas credenciais)
-  const SUPABASE_URL = "https://SEU_PROJETO.supabase.co/rest/v1/adotantes";
+  //    Mesmas variáveis do arquivo .env.example na raiz do projeto.
+  const SUPABASE_URL = "https://SEU_PROJETO.supabase.co/rest/v1/interessados";
   const SUPABASE_ANON_KEY = "SUA_CHAVE_ANON_KEY_AQUI";
   
   try {
     // 2. Extrai os dados do envio do formulário
     // e.namedValues contém as perguntas do Forms como chaves e as respostas como valores (em array)
     const respostas = e.namedValues;
-    
-    // 3. Monta o payload (JSON) para o banco de dados
-    // ATENÇÃO: As chaves do objeto abaixo devem corresponder EXATAMENTE 
-    // aos nomes das colunas na sua tabela 'adotantes' no Supabase.
+
+    // Auxiliar: primeira resposta de uma pergunta (ou null se vazia)
+    const primeiro = (pergunta) => {
+      const valores = respostas[pergunta];
+      const valor = valores && valores[0] ? String(valores[0]).trim() : "";
+      return valor === "" ? null : valor;
+    };
+
+    // 3. Monta o payload (JSON) para a tabela `interessados`
+    // ATENÇÃO: Ajuste os nomes das perguntas abaixo para baterem EXATAMENTE
+    // com os títulos usados no Google Forms (docs/12 - Formulário Abrace).
     const payload = {
-      // Exemplos de mapeamento:
-      // nome_completo: respostas["Qual o seu nome completo?"][0],
-      // email: respostas["Endereço de e-mail"][0],
-      // telefone: respostas["WhatsApp para contato"][0],
-      // data_nascimento: respostas["Data de Nascimento"][0]
-      // Adicione os demais campos conforme o Dicionário de Dados...
+      nome: primeiro("Nome Completo"),
+      email: primeiro("Email") || primeiro("Endereço de e-mail"),
+      telefone: primeiro("Telefone"),
+      animal_interesse: primeiro(
+        "Já está interessado em algum animal que viu nas redes sociais? diga qual:"
+      ),
+      // Todas as perguntas/respostas ficam no JSONB (chave = título da pergunta)
+      respostas_formulario: respostas,
+      // Status iniciais da esteira de triagem
+      status: "em_analise",
+      status_triagem: "pendente"
     };
 
     // 4. Configura as opções da requisição HTTP POST
@@ -42,6 +55,7 @@ function onSubmit(e) {
     };
     
     // 5. Envia a requisição para a API REST do Supabase
+    // (o protocolo é gerado automaticamente por trigger no banco)
     const response = UrlFetchApp.fetch(SUPABASE_URL, options);
     Logger.log("Enviado com sucesso: " + response.getContentText());
 

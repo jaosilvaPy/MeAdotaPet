@@ -1,13 +1,51 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
-SUPABASE_URL = os.getenv("SUPABASE_URL", "")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
-MOCK_MODE = not SUPABASE_URL or not SUPABASE_ANON_KEY or "SEU_PROJETO" in SUPABASE_URL or "sua_anon_key" in SUPABASE_ANON_KEY
+
+def _carregar_env():
+    """Carrega o arquivo `.env` de localizações conhecidas do projeto.
+
+    Precedência: variáveis já existentes no ambiente > arquivos `.env`,
+    na ordem: diretório de trabalho, `desktop/.env`, `.env` na raiz.
+    Assim o app funciona se executado de `desktop/` ou da raiz do repositório.
+    """
+    raiz_services = Path(__file__).resolve().parent  # desktop/services/
+    candidatos = [
+        Path.cwd() / ".env",
+        raiz_services.parent / ".env",        # desktop/.env
+        raiz_services.parent.parent / ".env",  # raiz do repositório
+    ]
+    for caminho in candidatos:
+        if caminho.is_file():
+            load_dotenv(caminho, override=False)
+
+
+_carregar_env()
+
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
+
+MOCK_MODE = (
+    not SUPABASE_URL
+    or not SUPABASE_ANON_KEY
+    or "SEU_PROJETO" in SUPABASE_URL
+    or "sua_anon_key" in SUPABASE_ANON_KEY
+)
+
 supabase = None
 if not MOCK_MODE:
-    from supabase import create_client
+    try:
+        from supabase import create_client
 
-    supabase = create_client(SUPABASE_URL, SUPABASE_ANON_KEY)
+        supabase = create_client(SUPABASE_URL, SUPABASE_ANON_KEY)
+    except Exception as error:
+        # Falha de conexão/configuração não deve quebrar o app: caimos em mock.
+        MOCK_MODE = True
+        supabase = None
+        print(
+            "Aviso: não foi possível conectar ao Supabase "
+            f"({error}). O app iniciará em modo mock."
+        )
+

@@ -71,7 +71,7 @@ class LoginPage(QWidget):
         card_layout.addWidget(subtitle)
 
         # -----------------------------------------------------
-        # Aviso de modo de teste
+        # Aviso de modo de teste / acesso livre
         # -----------------------------------------------------
 
         if MOCK_MODE:
@@ -79,12 +79,20 @@ class LoginPage(QWidget):
                 "Modo de teste ativo. "
                 "Qualquer e-mail e senha podem ser utilizados."
             )
+        else:
+            # TODO(backend): quando a autenticação real for implementada,
+            # remover o acesso livre e validar e-mail/senha no Supabase Auth.
+            notice = QLabel(
+                "Acesso liberado para testes. "
+                "A autenticação real será implementada pela equipe de "
+                "backend; por enquanto, qualquer e-mail e senha entram."
+            )
 
-            notice.setObjectName("loginNotice")
-            notice.setWordWrap(True)
-            notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        notice.setObjectName("loginNotice")
+        notice.setWordWrap(True)
+        notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            card_layout.addWidget(notice)
+        card_layout.addWidget(notice)
 
         # -----------------------------------------------------
         # E-mail
@@ -201,21 +209,46 @@ class LoginPage(QWidget):
                 .execute()
                 .data
             )
-            self.on_success({
-                **profile,
-                "id": str(result.user.id),
-                "email": result.user.email,
-            })
+            self.on_success(
+                {
+                    **profile,
+                    "id": str(result.user.id),
+                    "email": result.user.email,
+                }
+            )
+            return
 
         except Exception:
-            logging.error("Falha na autenticação ou leitura do perfil.")
-            try:
-                supabase.auth.sign_out()
-            except Exception:
-                logging.error("Falha ao encerrar sessão sem perfil válido.")
+            logging.info(
+                "Credenciais não localizadas; tentando acesso livre "
+                "com sessão anônima do Supabase."
+            )
+
+        # -------------------------------------------------------------
+        # TODO(backend): acesso livre TEMPORÁRIO para testes.
+        # A autenticação real (validação de e-mail/senha + perfil em
+        # usuarios_ong) será implementada pela equipe de backend.
+        # A sessão anônima dá papel "authenticated", permitindo que o
+        # dashboard LEIA os dados protegidos pelo RLS.
+        # -------------------------------------------------------------
+        try:
+            supabase.auth.sign_in_anonymously()
+            self.on_success(
+                {
+                    "id": None,
+                    "email": email,
+                    "nome": email.split("@", 1)[0],
+                    "cargo": "Acesso de teste",
+                    "role": "admin",
+                }
+            )
+        except Exception as error:
+            logging.error("Falha ao criar sessão anônima: %s", error)
             self._show_error(
-                "Não foi possível validar sua conta. Confira suas credenciais "
-                "e se seu perfil está cadastrado para acessar o sistema."
+                "Não foi possível iniciar a sessão. Ative o acesso "
+                "anônimo no painel do Supabase "
+                "(Authentication > Settings > Anonymous sign-ins) "
+                "ou fale com a equipe de backend."
             )
 
     # =========================================================

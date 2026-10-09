@@ -1,3 +1,5 @@
 PySide6==6.8.1
-supabase==2.7.4
+# >=2.8 obrigatório: versões antigas (ex.: 2.7.4) rejeitam as chaves novas
+# "sb_publishable_..." do Supabase com erro "Invalid API key".
+supabase==2.32.0
 python-dotenv==1.0.1
