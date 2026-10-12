@@ -1,0 +1,292 @@
+================================================================================
+GUIA TÉCNICO E PRÁTICO: CADASTRO SEGURO DE USUÁRIOS DA ONG (AUTH.USERS + DESKTOP)
+Projeto: MeAdotaPet
+================================================================================
+
+Este documento descreve detalhadamente como estruturar o cadastro de novos membros
+da equipe da ONG diretamente pela interface do aplicativo Desktop, mantendo a 
+conexão obrigatória com 'auth.users' e atendendo aos critérios rigorosos de segurança
+e LGPD definidos no projeto.
+
+--------------------------------------------------------------------------------
+1. O DESAFIO DE SEGURANÇA E O PRINCÍPIO CRÍTICO (ADR-03)
+--------------------------------------------------------------------------------
+* O aplicativo Desktop (.exe) roda nos computadores da ONG.
+* Qualquer executável pode ser descompilado. Por isso, o app Desktop NUNCA pode 
+  armazenar a chave 'service_role' (chave mestra de administrador do Supabase).
+* O app Desktop deve utilizar estritamente a chave pública ('anon_key') e operar
+  com o token de sessão do usuário logado (JWT).
+* Porém, a API do Supabase impede que um usuário comum crie outro usuário diretamente
+  usando a chave pública.
+* A SOLUÇÃO ARQUITETURAL SEGURA:
+  O Admin logado no Desktop faz a requisição para uma Edge Function (função serverless 
+  hospedada no próprio Supabase). A Edge Function valida se quem está chamando é 
+  realmente um 'admin' e realiza a criação do novo funcionário de forma segura no servidor.
+
+--------------------------------------------------------------------------------
+2. ARQUITETURA EM 3 CAMADAS
+--------------------------------------------------------------------------------
+
+[ Desktop (.exe) ]
+   |  1. Admin logado preenche formulário (nome, cargo, email, senha temporária)
+   |  2. Envia requisição com seu Token JWT de Admin
+   v
+[ Supabase Edge Function: 'cadastrar-usuario' ]
+   |  3. Valida se o usuário que chamou tem role = 'admin' em public.usuarios_ong
+   |  4. Cria o usuário em 'auth.users' usando a Admin API (segura no servidor)
+   v
+[ Banco de Dados Supabase (PostgreSQL) ]
+   |  5. Trigger dispara em 'auth.users' e cria automaticamente o perfil em 
+   |     'public.usuarios_ong' com mesmo UUID, nome, cargo e nível de acesso.
+
+
+--------------------------------------------------------------------------------
+3. PASSO A PASSO DE IMPLEMENTAÇÃO
+--------------------------------------------------------------------------------
+
+--------------------------------------------------------------------------------
+PASSO 1: Configurar o Trigger Automático no Banco de Dados (SQL Editor)
+--------------------------------------------------------------------------------
+Execute este script no SQL Editor do Supabase para garantir que sempre que um 
+usuário for criado no Auth, a linha de perfil seja criada automaticamente em
+'public.usuarios_ong':
+
+```sql
+-- 1.1 Função que replica o novo usuário em usuarios_ong
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER 
+SECURITY DEFINER
+SET search_path = public
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO public.usuarios_ong (id, nome, cargo, role)
+    VALUES (
+        NEW.id,
+        COALESCE(NEW.raw_user_meta_data->>'nome', split_part(NEW.email, '@', 1)),
+        COALESCE(NEW.raw_user_meta_data->>'cargo', 'Atendente'),
+        COALESCE(NEW.raw_user_meta_data->>'role', 'atendente')
+    )
+    ON CONFLICT (id) DO UPDATE SET
+        nome = EXCLUDED.nome,
+        cargo = EXCLUDED.cargo,
+        role = EXCLUDED.role;
+        
+    RETURN NEW;
+END;
+$$;
+
+-- 1.2 Gatilho disparado após criação em auth.users
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+    AFTER INSERT ON auth.users
+    FOR EACH ROW
+    EXECUTE FUNCTION public.handle_new_auth_user();
+```
+
+--------------------------------------------------------------------------------
+PASSO 2: Criar a Supabase Edge Function ('cadastrar-usuario')
+--------------------------------------------------------------------------------
+A Edge Function roda com segurança na nuvem do Supabase.
+
+Código da função (exemplo em TypeScript / Deno):
+Arquivo: supabase/functions/cadastrar-usuario/index.ts
+
+```typescript
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders })
+
+  try {
+    const authHeader = req.headers.get("Authorization")!
+    const supabaseClient = createClient(
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+      { global: { headers: { Authorization: authHeader } } }
+    )
+
+    // 1. Obtém quem está chamando a função
+    const { data: { user }, error: userError } = await supabaseClient.auth.getUser()
+    if (userError || !user) {
+      return new Response(JSON.stringify({ error: "Não autenticado." }), { status: 401, headers: corsHeaders })
+    }
+
+    // 2. Valida se o usuário tem permissão de 'admin' na tabela usuarios_ong
+    const { data: perfil, error: perfilError } = await supabaseClient
+      .from("usuarios_ong")
+      .select("role")
+      .eq("id", user.id)
+      .single()
+
+    if (perfilError || perfil?.role !== "admin") {
+      return new Response(JSON.stringify({ error: "Apenas administradores podem cadastrar usuários." }), { status: 403, headers: corsHeaders })
+    }
+
+    // 3. Lê os dados do novo usuário enviados pelo app Desktop
+    const { email, password, nome, cargo, role } = await req.json()
+
+    // 4. Cria o usuário com o cliente de Administrador (service_role seguro no servidor)
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
+    )
+
+    const { data: novoUsuario, error: createError } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { nome, cargo, role: role || "atendente" }
+    })
+
+    if (createError) throw createError
+
+    return new Response(JSON.stringify({ success: true, user: novoUsuario.user }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 200,
+    })
+  } catch (err) {
+    return new Response(JSON.stringify({ error: err.message }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 400,
+    })
+  }
+})
+```
+
+--------------------------------------------------------------------------------
+PASSO 3: Serviço Python no App Desktop ('desktop/services/usuario_service.py')
+--------------------------------------------------------------------------------
+No app Desktop, o admin autenticado chama a função através do cliente oficial:
+
+```python
+from services.supabase_client import supabase, MOCK_MODE
+
+def cadastrar_novo_usuario_ong(email: str, senha_provisoria: str, nome: str, cargo: str, role: str = "atendente"):
+    """
+    Chama a Edge Function de cadastro para criar o usuário de forma segura.
+    """
+    if MOCK_MODE:
+        return {"success": True, "mensagem": "Usuário criado em MODO MOCK."}
+
+    try:
+        payload = {
+            "email": email,
+            "password": senha_provisoria,
+            "nome": nome,
+            "cargo": cargo,
+            "role": role
+        }
+        
+        # Invoca a Edge Function de forma autenticada
+        resposta = supabase.functions.invoke("cadastrar-usuario", invoke_options={"body": payload})
+        
+        if resposta.get("error"):
+            raise Exception(resposta["error"])
+            
+        return {"success": True, "dados": resposta}
+    except Exception as e:
+        return {"success": False, "erro": str(e)}
+```
+
+--------------------------------------------------------------------------------
+PASSO 4: Interface Gráfica no Desktop (PySide6) e Restrição da Tela de Administração
+--------------------------------------------------------------------------------
+1. Controle de Visibilidade na Navegação:
+   - Ao fazer login no app Desktop, o sistema consulta o perfil do usuário logado em 
+     'usuarios_ong' e armazena a sessão (ex.: `sessao.usuario_role`).
+   - O menu/botão da tela "Administração / Gestão de Equipe" só é exibido (ou habilitado) 
+     se `sessao.usuario_role == 'admin'`.
+   - Para atendentes e voluntários comuns, a tela de administração fica completamente 
+     invisível ou bloqueada com aviso de "Acesso Restrito: requer perfil Administrador".
+
+2. Cadastro e Edição pela Tela de Administração:
+   - Apenas os administradores veem a lista de funcionários e o botão "Cadastrar Novo Membro".
+   - Ao clicar, abre um modal com os campos:
+     * Nome Completo
+     * Cargo / Função na ONG
+     * Nível de Acesso (Ex: 'atendente', 'veterinario', 'admin')
+     * E-mail Corporativo / Pessoal
+     * Senha Provisória
+   - Ao salvar, chama a função `cadastrar_novo_usuario_ong(...)`.
+   - Mensagem de sucesso exibida e a listagem é atualizada automaticamente.
+
+3. Dupla Camada de Proteção (Desktop + Banco de Dados):
+   - Além do bloqueio visual no app, o banco de dados e as políticas RLS garantem que
+     mesmo que alguém modifique o código do app localmente, o banco rejeitará qualquer 
+     alteração ou leitura não autorizada na tabela 'usuarios_ong'.
+
+--------------------------------------------------------------------------------
+PASSO 5: Políticas de RLS para Proteção Total da Tabela 'usuarios_ong'
+--------------------------------------------------------------------------------
+Execute no SQL Editor para blindar a tabela 'usuarios_ong' contra alterações não autorizadas:
+
+```sql
+-- Habilita RLS na tabela
+ALTER TABLE public.usuarios_ong ENABLE ROW LEVEL SECURITY;
+
+-- 1. Leitura: atendente lê apenas o próprio perfil; admin lê toda a equipe
+DROP POLICY IF EXISTS "Leitura de perfil em usuarios_ong" ON public.usuarios_ong;
+CREATE POLICY "Leitura de perfil em usuarios_ong"
+    ON public.usuarios_ong FOR SELECT
+    TO authenticated
+    USING (
+        id = (SELECT auth.uid()) 
+        OR 
+        EXISTS (
+            SELECT 1 FROM public.usuarios_ong 
+            WHERE id = (SELECT auth.uid()) AND role = 'admin'
+        )
+    );
+
+-- 2. Atualização: somente usuários com role 'admin' podem alterar dados de membros
+DROP POLICY IF EXISTS "Admin atualiza membros da equipe" ON public.usuarios_ong;
+CREATE POLICY "Admin atualiza membros da equipe"
+    ON public.usuarios_ong FOR UPDATE
+    TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.usuarios_ong 
+            WHERE id = (SELECT auth.uid()) AND role = 'admin'
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.usuarios_ong 
+            WHERE id = (SELECT auth.uid()) AND role = 'admin'
+        )
+    );
+
+-- 3. Exclusão: somente admin pode remover membros da equipe
+DROP POLICY IF EXISTS "Admin remove membros da equipe" ON public.usuarios_ong;
+CREATE POLICY "Admin remove membros da equipe"
+    ON public.usuarios_ong FOR DELETE
+    TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.usuarios_ong 
+            WHERE id = (SELECT auth.uid()) AND role = 'admin'
+        )
+    );
+```
+
+--------------------------------------------------------------------------------
+4. RESUMO DOS GANHOS EM SEGURANÇA E LGPD
+--------------------------------------------------------------------------------
+1. Zero Exposição de Chaves Mestras: A chave 'service_role' nunca sai do servidor.
+2. Tela de Administração Exclusiva para Admin: Atendentes não visualizam nem acessam
+   o menu administrativo ou a gestão de colaboradores.
+3. Controle de Acesso Baseado em Função (RBAC): Apenas usuários com role 'admin' 
+   conseguem invocar a função de cadastro e fazer alterações em 'usuarios_ong'.
+4. Defesa em Profundidade: A interface esconde a tela, a Edge Function valida o cargo,
+   e as políticas RLS do PostgreSQL barram qualquer alteração no banco.
+5. LGPD Compliance: Somente funcionários autenticados e autorizados têm acesso de 
+   leitura às informações confidenciais dos adotantes na tabela 'interessados'.
+================================================================================
+
