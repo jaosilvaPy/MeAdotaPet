@@ -9,8 +9,8 @@ O arquivo `supabase_webhook.js` **não roda localmente** nesta máquina nem prec
 1. Acesse o Google Forms do projeto e abra a **Planilha de Respostas**.
 2. No menu superior da planilha, vá em **Extensões > Apps Script**.
 3. Copie o conteúdo inteiro de `supabase_webhook.js` e cole no arquivo `Código.gs` do editor do Apps Script.
-4. Preencha as credenciais `SUPABASE_URL` e `SUPABASE_ANON_KEY`.
-5. Ajuste o mapeamento (objeto `payload`) para que os nomes das perguntas do Forms coincidam com as colunas da sua tabela `adotantes` no Supabase.
+4. Preencha as credenciais `SUPABASE_URL` (terminando em `/rest/v1/interessados`) e `SUPABASE_ANON_KEY` — use os mesmos valores do `.env.example` na raiz do projeto.
+5. Ajuste o mapeamento (objeto `payload`) para que os nomes das perguntas do Forms coincidam com as perguntas reais. As chaves do payload devem ser colunas da tabela `interessados` (ver `docs/Dados/08 - Dicionário de Dados.md`).
 6. Salve o projeto do Apps Script.
 7. No menu esquerdo, vá na seção de **Acionadores** (ícone de relógio).
 8. Adicione um novo acionador para a função `onSubmit`:
