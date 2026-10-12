@@ -1,66 +1,324 @@
 /**
- * Arquivo de Integração: Google Forms -> Supabase
+ * =============================================================================
+ * MeAdotaPet - Integração Google Forms -> Gemini AI -> Supabase
+ * =============================================================================
+ * Local de uso: Google Apps Script vinculado ao Formulário ou Planilha de Respostas.
  * 
- * Local de uso: Este código deve ser copiado e colado no Editor de Apps Script 
- * da Planilha vinculada ao Google Forms.
+ * Fluxo de Execução:
+ * 1. O candidato submete o formulário de adoção da ONG Abrace.
+ * 2. O Apps Script captura as respostas no evento onSubmit.
+ * 3. O modelo Gemini (Google AI) analisa o perfil em 3 dimensões (Estrutural,
+ *    Financeira e Emocional/Comportamental) e gera um score e parecer detalhado.
+ * 4. O script envia o cadastro completo + respostas brutas + avaliação da IA
+ *    via HTTP POST diretamente para a tabela `public.interessados` do Supabase.
+ * 5. (Opcional) Salva uma cópia na planilha Google Sheets para auditoria/backup.
  * 
- * Referência: Pendência "01 - Integração Google Forms com Supabase" e ADR-05.
+ * Referência: ADR-05, Dicionário de Dados (docs/Dados/08 - Dicionário de Dados.md)
+ * =============================================================================
  */
 
-function onSubmit(e) {
-  // 1. Configurações da API do Supabase (Substitua pelas suas credenciais)
-  //    Mesmas variáveis do arquivo .env.example na raiz do projeto.
-  const SUPABASE_URL = "https://SEU_PROJETO.supabase.co/rest/v1/interessados";
-  const SUPABASE_ANON_KEY = "SUA_CHAVE_ANON_KEY_AQUI";
-  
+// ===== CONFIGURAÇÕES GERAIS =====
+const FORM_ID = '1tFE3808-YcHDMoZuesn4baJ1z4SiMqg0y5ofeM6nd4c';
+const GEMINI_MODEL = 'gemini-flash-lite-latest';
+
+// Credenciais (Recomendado: definir em Arquivo > Configurações do projeto > Propriedades do script)
+function obterConfiguracoes() {
+  const props = PropertiesService.getScriptProperties();
+  return {
+    SUPABASE_URL: props.getProperty('SUPABASE_URL') || 'https://SEU_PROJETO.supabase.co/rest/v1/interessados',
+    SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || 'SUA_ANON_KEY_AQUI',
+    GEMINI_API_KEY: props.getProperty('GEMINI_API_KEY') || ''
+  };
+}
+
+const SYSTEM_PROMPT = `
+Você é um assistente de triagem da ONG Abrace, especializada em adoção responsável de animais.
+Sua tarefa é analisar as respostas de um candidato a adotante, enviadas pelo Formulário de Adoção,
+e atribuir uma pontuação de compatibilidade (score de 0 a 100) indicando o quão preparado esse
+candidato está para adotar um animal com responsabilidade.
+
+Avalie três dimensões:
+1. CAPACIDADE ESTRUTURAL (peso 35%): tipo de moradia, segurança contra fuga, quintal/área externa,
+   onde o animal vai dormir, se o imóvel alugado permite animais, se o animal ficará preso/restrito.
+2. CAPACIDADE FINANCEIRA (peso 30%): valor mensal reservado, acesso a veterinário/plano de saúde pet,
+   disposição e capacidade de arcar com tratamentos de alto custo ou doenças crônicas/graves.
+3. CAPACIDADE EMOCIONAL E COMPORTAMENTAL (peso 35%): motivação para adotar, reação a comportamentos
+   inesperados, horas que o animal ficará sozinho, experiência prévia com animais, maturidade das
+   respostas na triagem comportamental.
+
+Além da pontuação, você deve:
+- Identificar INCONSISTÊNCIAS entre respostas (ex: diz que a residência é segura contra fuga mas
+  também que o animal viverá solto sem quintal algum; reserva pouco valor mas diz ter alta
+  capacidade financeira; disponibilidade de tempo incompatível com a rotina descrita).
+- Sinalizar PONTOS DE ATENÇÃO que merecem conversa humana antes da decisão final — a decisão
+  final é sempre humana, você só apoia a triagem.
+- Nunca reprovar por motivos que não tenham relação com o bem-estar do animal (ex: não julgue
+  renda baixa isoladamente, julgue se o valor reservado é compatível com cuidados básicos).
+
+Classifique o resultado no nível de risco:
+- Score > 70: "Baixo" (candidato bem preparado)
+- Score entre 31 e 70: "Medio" (pontos que necessitam esclarecimento humano)
+- Score <= 30: "Alto" (riscos claros ao bem-estar do animal)
+
+Responda SOMENTE em formato JSON compatível com o schema definido.
+`;
+
+// ===== GATILHO PRINCIPAL (onSubmit) =====
+function onFormSubmitInstalled(e) {
   try {
-    // 2. Extrai os dados do envio do formulário
-    // e.namedValues contém as perguntas do Forms como chaves e as respostas como valores (em array)
-    const respostas = e.namedValues;
-
-    // Auxiliar: primeira resposta de uma pergunta (ou null se vazia)
-    const primeiro = (pergunta) => {
-      const valores = respostas[pergunta];
-      const valor = valores && valores[0] ? String(valores[0]).trim() : "";
-      return valor === "" ? null : valor;
-    };
-
-    // 3. Monta o payload (JSON) para a tabela `interessados`
-    // ATENÇÃO: Ajuste os nomes das perguntas abaixo para baterem EXATAMENTE
-    // com os títulos usados no Google Forms (docs/12 - Formulário Abrace).
-    const payload = {
-      nome: primeiro("Nome Completo"),
-      email: primeiro("Email") || primeiro("Endereço de e-mail"),
-      telefone: primeiro("Telefone"),
-      animal_interesse: primeiro(
-        "Já está interessado em algum animal que viu nas redes sociais? diga qual:"
-      ),
-      // Todas as perguntas/respostas ficam no JSONB (chave = título da pergunta)
-      respostas_formulario: respostas,
-      // Status iniciais da esteira de triagem
-      status: "em_analise",
-      status_triagem: "pendente"
-    };
-
-    // 4. Configura as opções da requisição HTTP POST
-    const options = {
-      method: "post",
-      contentType: "application/json",
-      headers: {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": "Bearer " + SUPABASE_ANON_KEY,
-        "Prefer": "return=minimal" // Opcional, reduz tráfego de resposta
-      },
-      payload: JSON.stringify(payload)
-    };
+    const namedValues = extrairRespostas(e);
+    const respostasTexto = formatarRespostas(namedValues);
     
-    // 5. Envia a requisição para a API REST do Supabase
-    // (o protocolo é gerado automaticamente por trigger no banco)
-    const response = UrlFetchApp.fetch(SUPABASE_URL, options);
-    Logger.log("Enviado com sucesso: " + response.getContentText());
+    // 1. Processa a avaliação com a IA (com fallback resiliente se a API falhar)
+    let resultadoIA;
+    try {
+      resultadoIA = avaliarComGemini(respostasTexto);
+    } catch (iaError) {
+      Logger.log("Aviso: Falha ao chamar Gemini API: " + iaError.toString());
+      resultadoIA = {
+        nivel_risco_ia_score: null,
+        nivel_risco_ia: "Medio",
+        analise_ia_detalhada: {
+          resumo: "Avaliação da IA temporariamente indisponível no momento do envio. Realizar análise manual.",
+          pontos_positivos: ["Aguardando análise da equipe"],
+          pontos_negativos: ["Avaliação automática indisponível"]
+        }
+      };
+    }
 
-  } catch (error) {
-    // Em caso de falha, o erro ficará registrado nos logs de execução do Apps Script
-    Logger.log("Erro ao enviar dados para o Supabase: " + error.toString());
+    // 2. Envia para a tabela `interessados` do Supabase
+    enviarParaSupabase(namedValues, resultadoIA);
+
+    // 3. Salva cópia na planilha do Google Sheets (backup/auditoria)
+    salvarResultadoSheet(namedValues, resultadoIA);
+
+  } catch (err) {
+    Logger.log("Erro crítico no onFormSubmitInstalled: " + err.toString());
   }
+}
+
+// ===== EXTRAÇÃO FLEXÍVEL DE RESPOSTAS (FormApp ou Sheets) =====
+function extrairRespostas(e) {
+  const namedValues = {};
+  
+  if (e && e.response && typeof e.response.getItemResponses === 'function') {
+    e.response.getItemResponses().forEach(function (itemResponse) {
+      const pergunta = itemResponse.getItem().getTitle();
+      const resposta = itemResponse.getResponse();
+      namedValues[pergunta] = Array.isArray(resposta) ? resposta : [resposta];
+    });
+    return namedValues;
+  }
+  
+  if (e && e.namedValues) {
+    return e.namedValues;
+  }
+
+  return namedValues;
+}
+
+function formatarRespostas(namedValues) {
+  let texto = '';
+  for (const pergunta in namedValues) {
+    const valor = namedValues[pergunta];
+    const linhaValor = Array.isArray(valor) ? valor.join(', ') : String(valor);
+    texto += `- ${pergunta}: ${linhaValor}\n`;
+  }
+  return texto;
+}
+
+// ===== AVALIAÇÃO COM A API DO GEMINI =====
+function avaliarComGemini(respostasTexto, tentativa) {
+  tentativa = tentativa || 1;
+  const config = obterConfiguracoes();
+  const apiKey = config.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY não configurada nas Propriedades do Script.');
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+
+  const payload = {
+    contents: [{ parts: [{ text: SYSTEM_PROMPT + '\n\nRESPOSTAS DO CANDIDATO:\n' + respostasTexto }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.3,
+      // Schema compatível com a tabela interessados do Supabase
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          nivel_risco_ia_score: { type: 'INTEGER' },
+          nivel_risco_ia: { type: 'STRING', enum: ['Baixo', 'Medio', 'Alto'] },
+          analise_ia_detalhada: {
+            type: 'OBJECT',
+            properties: {
+              resumo: { type: 'STRING' },
+              pontos_positivos: { type: 'ARRAY', items: { type: 'STRING' } },
+              pontos_negativos: { type: 'ARRAY', items: { type: 'STRING' } }
+            },
+            required: ['resumo', 'pontos_positivos', 'pontos_negativos']
+          }
+        },
+        required: ['nivel_risco_ia_score', 'nivel_risco_ia', 'analise_ia_detalhada']
+      }
+    }
+  };
+
+  const response = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+
+  const code = response.getResponseCode();
+
+  // Retry com backoff para 503 (sobrecarga) ou 429 (rate limit)
+  if ((code === 503 || code === 429) && tentativa < 4) {
+    Utilities.sleep(tentativa * 3000);
+    return avaliarComGemini(respostasTexto, tentativa + 1);
+  }
+
+  if (code !== 200) {
+    throw new Error(`Erro na API Gemini (${code}): ${response.getContentText()}`);
+  }
+
+  const json = JSON.parse(response.getContentText());
+  return JSON.parse(json.candidates[0].content.parts[0].text);
+}
+
+// ===== ENVIO DE DADOS PARA O SUPABASE =====
+function enviarParaSupabase(namedValues, resultadoIA) {
+  const config = obterConfiguracoes();
+
+  const primeiro = (chave) => {
+    // Busca exata ou por termo contido
+    if (namedValues[chave] && namedValues[chave][0]) {
+      return String(namedValues[chave][0]).trim();
+    }
+    for (const k in namedValues) {
+      if (k.toLowerCase().includes(chave.toLowerCase()) && namedValues[k] && namedValues[k][0]) {
+        return String(namedValues[k][0]).trim();
+      }
+    }
+    return null;
+  };
+
+  const payload = {
+    nome: primeiro('Nome Completo') || primeiro('Nome') || 'Não informado',
+    email: primeiro('Email') || primeiro('Endereço de e-mail') || '',
+    telefone: primeiro('Telefone') || primeiro('WhatsApp') || '',
+    animal_interesse: primeiro('Já está interessado em algum animal') || primeiro('animal'),
+    respostas_formulario: namedValues,
+    nivel_risco_ia_score: resultadoIA.nivel_risco_ia_score,
+    nivel_risco_ia: resultadoIA.nivel_risco_ia,
+    analise_ia_detalhada: resultadoIA.analise_ia_detalhada,
+    status: 'em_analise',
+    status_triagem: 'pendente'
+  };
+
+  const options = {
+    method: 'post',
+    contentType: 'application/json',
+    headers: {
+      'apikey': config.SUPABASE_ANON_KEY,
+      'Authorization': 'Bearer ' + config.SUPABASE_ANON_KEY,
+      'Prefer': 'return=minimal'
+    },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  };
+
+  const res = UrlFetchApp.fetch(config.SUPABASE_URL, options);
+  const status = res.getResponseCode();
+
+  if (status >= 200 && status < 300) {
+    Logger.log('Sucesso: Formulário e análise da IA gravados no Supabase! Status: ' + status);
+  } else {
+    Logger.log('Erro ao gravar no Supabase (' + status + '): ' + res.getContentText());
+    throw new Error('Falha no envio para o Supabase: ' + res.getContentText());
+  }
+}
+
+// ===== BACKUP / REGISTRO EM PLANILHA (GOOGLE SHEETS) =====
+function getOrCreateScoresSpreadsheet() {
+  const props = PropertiesService.getScriptProperties();
+  let ss, sheetId = props.getProperty('SCORES_SHEET_ID');
+  if (sheetId) {
+    try { ss = SpreadsheetApp.openById(sheetId); } catch (e) { ss = null; }
+  }
+  if (!ss) {
+    ss = SpreadsheetApp.create('Pet Score - Resultados');
+    props.setProperty('SCORES_SHEET_ID', ss.getId());
+    ss.getActiveSheet().appendRow(
+      ['Data/Hora', 'Nome', 'Email', 'Score', 'Risco', 'Resumo', 'Pontos Positivos', 'Pontos Negativos']
+    );
+  }
+  return ss;
+}
+
+function salvarResultadoSheet(namedValues, resultado) {
+  try {
+    const sheet = getOrCreateScoresSpreadsheet().getSheets()[0];
+    const analise = resultado.analise_ia_detalhada || {};
+    sheet.appendRow([
+      new Date(),
+      (namedValues['Nome Completo'] || [''])[0],
+      (namedValues['Email'] || [''])[0],
+      resultado.nivel_risco_ia_score,
+      resultado.nivel_risco_ia,
+      analise.resumo || '',
+      (analise.pontos_positivos || []).join(' | '),
+      (analise.pontos_negativos || []).join(' | ')
+    ]);
+  } catch (e) {
+    Logger.log('Aviso: Não foi possível salvar na planilha Sheets: ' + e.toString());
+  }
+}
+
+// ===== INSTALAÇÃO DO GATILHO AUTOMÁTICO =====
+function configurarGatilho() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'onFormSubmitInstalled') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+
+  ScriptApp.newTrigger('onFormSubmitInstalled')
+    .forForm(FormApp.openById(FORM_ID))
+    .onFormSubmit()
+    .create();
+
+  Logger.log('Gatilho configurado com sucesso no formulário ' + FORM_ID);
+}
+
+// ===== TESTE MANUAL (SEM FORMULÁRIO REAL) =====
+function testarComRespostaFicticia() {
+  const respostasTeste = {
+    'Nome Completo': ['Maria Teste da Silva'],
+    'Email': ['maria.teste@example.com'],
+    'Telefone': ['(11) 98765-4321'],
+    'Já está interessado em algum animal que viu nas redes sociais? diga qual:': ['Bob (Cachorro)'],
+    'Mora em:': ['Apartamento'],
+    'Sua moradia é:': ['Alugada'],
+    'Se alugada, o proprietário permite animais?': ['Sim'],
+    'Sua residência é segura contra fuga do animal? (telas de proteção, portão ou muro fechado)': ['Sim'],
+    'Possui Quintal ou área externa?': ['Não'],
+    'Quantas pessoas moram com você?': ['2 a 4 pessoas'],
+    'Todas estão de acordo com a adoção?': ['Sim'],
+    'Quantas horas por dia o animal ficará sozinho?': ['4 a 6 horas'],
+    'Qual valor mensal você consegue reservar para os cuidados do animal?': ['R$150 a R$300'],
+    'O que motivou o desejo de adotar um animal agora?': ['Sempre quis ter um animal de estimação'],
+    'Qual seria sua reação caso o animal tivesse um comportamento inesperado?': ['Teria paciência e buscaria entender a causa'],
+    'Se o animal precisasse de um tratamento veterinário de custo alto, o que você faria?': ['Buscaria economizar ou parcelar para arcar com o tratamento']
+  };
+
+  const respostasTexto = formatarRespostas(respostasTeste);
+  Logger.log('Enviando para teste no Gemini...');
+  const resultado = avaliarComGemini(respostasTexto);
+  Logger.log('Resultado da IA recebido:\n' + JSON.stringify(resultado, null, 2));
+
+  Logger.log('Enviando para Supabase...');
+  enviarParaSupabase(respostasTeste, resultado);
+  Logger.log('Teste concluído com sucesso!');
 }
