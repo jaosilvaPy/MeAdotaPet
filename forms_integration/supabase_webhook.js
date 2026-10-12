@@ -19,7 +19,7 @@
 
 // ===== CONFIGURAÇÕES GERAIS =====
 const FORM_ID = '1tFE3808-YcHDMoZuesn4baJ1z4SiMqg0y5ofeM6nd4c';
-const GEMINI_MODEL = 'gemini-flash-lite-latest';
+const GEMINI_MODEL = 'gemini-flash-latest';
 
 // Credenciais (Recomendado: definir em Arquivo > Configurações do projeto > Propriedades do script)
 function obterConfiguracoes() {
@@ -27,7 +27,7 @@ function obterConfiguracoes() {
   return {
     SUPABASE_URL: props.getProperty('SUPABASE_URL') || 'https://SEU_PROJETO.supabase.co/rest/v1/interessados',
     SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || 'SUA_ANON_KEY_AQUI',
-    GEMINI_API_KEY: props.getProperty('GEMINI_API_KEY') || ''
+    GEMINI_API_KEY: props.getProperty('GEMINI_API_KEY') || 'AQ.Ab8RN6KUeNy_nwaI8qVAl1nA8-Ig5HMmxj78gqsj9r4AYMvtkQ'
   };
 }
 
@@ -136,7 +136,8 @@ function avaliarComGemini(respostasTexto, tentativa) {
     throw new Error('GEMINI_API_KEY não configurada nas Propriedades do Script.');
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+  // A API Gemini aceita a chave no cabeçalho X-goog-api-key para todos os tipos de chave (AIza e AQ.)
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
   const payload = {
     contents: [{ parts: [{ text: SYSTEM_PROMPT + '\n\nRESPOSTAS DO CANDIDATO:\n' + respostasTexto }] }],
@@ -164,13 +165,17 @@ function avaliarComGemini(respostasTexto, tentativa) {
     }
   };
 
-  const response = UrlFetchApp.fetch(url, {
+  const options = {
     method: 'post',
     contentType: 'application/json',
+    headers: {
+      'X-goog-api-key': apiKey
+    },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
-  });
+  };
 
+  const response = UrlFetchApp.fetch(url, options);
   const code = response.getResponseCode();
 
   // Retry com backoff para 503 (sobrecarga) ou 429 (rate limit)
@@ -191,8 +196,13 @@ function avaliarComGemini(respostasTexto, tentativa) {
 function enviarParaSupabase(namedValues, resultadoIA) {
   const config = obterConfiguracoes();
 
+  let targetUrl = config.SUPABASE_URL.trim();
+  // Garante que o endpoint do REST aponta para /rest/v1/interessados
+  if (!targetUrl.includes('/rest/v1/interessados')) {
+    targetUrl = targetUrl.replace(/\/+$/, '') + '/rest/v1/interessados';
+  }
+
   const primeiro = (chave) => {
-    // Busca exata ou por termo contido
     if (namedValues[chave] && namedValues[chave][0]) {
       return String(namedValues[chave][0]).trim();
     }
@@ -229,7 +239,7 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     muteHttpExceptions: true
   };
 
-  const res = UrlFetchApp.fetch(config.SUPABASE_URL, options);
+  const res = UrlFetchApp.fetch(targetUrl, options);
   const status = res.getResponseCode();
 
   if (status >= 200 && status < 300) {
