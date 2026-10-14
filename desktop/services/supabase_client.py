@@ -28,7 +28,8 @@ SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
 
 MOCK_MODE = (
-    not SUPABASE_URL
+    os.getenv("MOCK_MODE", "").strip().lower() in ("true", "1", "yes")
+    or not SUPABASE_URL
     or not SUPABASE_ANON_KEY
     or "SEU_PROJETO" in SUPABASE_URL
     or "sua_anon_key" in SUPABASE_ANON_KEY
