@@ -56,7 +56,11 @@ class Sidebar(QFrame):
             ("adotantes", "♙  Historico de adotantes"),
             ("animais", "♥  Catálogo de animais"),
         ]
-        if isinstance(usuario, dict) and usuario.get("role") == "admin":
+        is_admin = (
+            isinstance(usuario, dict)
+            and str(usuario.get("role") or "").strip().lower() == "admin"
+        )
+        if is_admin:
             entries.append(("admin", "⚙  Administração"))
 
         for key, label in entries:
@@ -205,15 +209,20 @@ class GlobalHeader(QFrame):
             self.usuario,
             dict,
         ):
-            return "Administradora"
+            return "Atendente"
+
+        role = str(self.usuario.get("role") or "").strip().lower()
+        if role == "admin":
+            return self.usuario.get("cargo") or "Administrador(a)"
+        elif role == "atendente":
+            return self.usuario.get("cargo") or "Atendente"
+        elif role == "voluntario":
+            return self.usuario.get("cargo") or "Voluntário(a)"
 
         return (
-            self.usuario.get("funcao")
-            or self.usuario.get("role")
-            or self.usuario.get("cargo")
-            or self.usuario.get("user_metadata", {}).get("funcao")
-            or self.usuario.get("user_metadata", {}).get("role")
-            or "Administradora"
+            self.usuario.get("cargo")
+            or self.usuario.get("funcao")
+            or "Funcionário(a)"
         )
 
     def _get_user_email(self):
@@ -462,7 +471,7 @@ class GlobalHeader(QFrame):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Edite suas informações de administradora."
+            "Edite suas informações de usuário."
         )
 
         subtitle.setStyleSheet(
@@ -939,7 +948,11 @@ class MainWindow(QMainWindow):
             "adotantes": AdotantesPage(),
             "animais": AnimaisPage(),
         }
-        if self.usuario.get("role") == "admin":
+        is_admin = (
+            isinstance(self.usuario, dict)
+            and str(self.usuario.get("role") or "").strip().lower() == "admin"
+        )
+        if is_admin:
             self.pages["admin"] = AdminPage(self.usuario)
 
         for page in self.pages.values():
@@ -1006,6 +1019,13 @@ class MainWindow(QMainWindow):
         self,
         page,
     ):
+        if page == "admin":
+            is_admin = (
+                isinstance(self.usuario, dict)
+                and str(self.usuario.get("role") or "").strip().lower() == "admin"
+            )
+            if not is_admin:
+                return
 
         if page in self.pages:
 

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from services.funcionarios_service import obter_funcionario_mock
 from services.supabase_client import MOCK_MODE, supabase
 
 
@@ -76,16 +77,13 @@ class LoginPage(QWidget):
 
         if MOCK_MODE:
             notice = QLabel(
-                "Modo de teste ativo. "
-                "Qualquer e-mail e senha podem ser utilizados."
+                "Modo de teste ativo: use 'ana.admin@example.org' para testar como "
+                "Admin ou 'bruno.atendimento@example.org' como Atendente."
             )
         else:
-            # TODO(backend): quando a autenticação real for implementada,
-            # remover o acesso livre e validar e-mail/senha no Supabase Auth.
             notice = QLabel(
-                "Acesso liberado para testes. "
-                "A autenticação real será implementada pela equipe de "
-                "backend; por enquanto, qualquer e-mail e senha entram."
+                "Acesso restrito à equipe da ONG. O perfil e as permissões são "
+                "validados diretamente na tabela usuarios_ong do Supabase."
             )
 
         notice.setObjectName("loginNotice")
@@ -185,12 +183,7 @@ class LoginPage(QWidget):
             return
 
         if MOCK_MODE:
-            self.on_success({
-                "email": email,
-                "nome": email.split("@", 1)[0],
-                "cargo": "Administradora",
-                "role": "admin",
-            })
+            self.on_success(obter_funcionario_mock(email))
             return
 
         try:
@@ -200,56 +193,63 @@ class LoginPage(QWidget):
                     "password": password,
                 }
             )
+        except Exception as error:
+            logging.error("Falha na autenticação Supabase: %s", error)
+            self._show_error("E-mail ou senha inválidos.")
+            return
 
-            profile = (
+        try:
+            profile_response = (
                 supabase.table("usuarios_ong")
-                .select("nome, cargo, role")
+                .select("id, nome, cargo, role")
                 .eq("id", str(result.user.id))
-                .single()
                 .execute()
-                .data
             )
+            profile_data = profile_response.data or []
+            if not profile_data:
+                logging.warning(
+                    "Usuário %s autenticado no Auth, mas sem linha em usuarios_ong.",
+                    result.user.id,
+                )
+                self._show_error(
+                    "Usuário autenticado, mas seu perfil não foi localizado na tabela 'usuarios_ong'. "
+                    "Contate o administrador da ONG para cadastrar seus dados de acesso."
+                )
+                try:
+                    supabase.auth.sign_out()
+                except Exception:
+                    pass
+                return
+
+            profile = profile_data[0]
+            role = str(profile.get("role") or "").strip().lower()
+            nome = profile.get("nome") or (
+                result.user.email.split("@", 1)[0] if result.user.email else "Funcionário"
+            )
+            cargo = profile.get("cargo") or ("Administrador(a)" if role == "admin" else "Atendente")
+
             self.on_success(
                 {
-                    **profile,
                     "id": str(result.user.id),
                     "email": result.user.email,
+                    "nome": nome,
+                    "cargo": cargo,
+                    "role": role,
                 }
             )
             return
 
-        except Exception:
-            logging.info(
-                "Credenciais não localizadas; tentando acesso livre "
-                "com sessão anônima do Supabase."
-            )
-
-        # -------------------------------------------------------------
-        # TODO(backend): acesso livre TEMPORÁRIO para testes.
-        # A autenticação real (validação de e-mail/senha + perfil em
-        # usuarios_ong) será implementada pela equipe de backend.
-        # A sessão anônima dá papel "authenticated", permitindo que o
-        # dashboard LEIA os dados protegidos pelo RLS.
-        # -------------------------------------------------------------
-        try:
-            supabase.auth.sign_in_anonymously()
-            self.on_success(
-                {
-                    "id": None,
-                    "email": email,
-                    "nome": email.split("@", 1)[0],
-                    "cargo": "Acesso de teste",
-                    "role": "admin",
-                }
-            )
         except Exception as error:
-            logging.error("Falha ao criar sessão anônima: %s", error)
+            logging.error("Falha ao consultar perfil na tabela usuarios_ong: %s", error)
             self._show_error(
-                "Não foi possível iniciar a sessão. Ative o acesso "
-                "anônimo no painel do Supabase "
-                "(Authentication > Settings > Anonymous sign-ins) "
-                "ou fale com a equipe de backend."
+                "Não foi possível carregar as permissões do seu perfil. "
+                "Tente novamente ou verifique sua conexão."
             )
+            try:
+                supabase.auth.sign_out()
+            except Exception:
+                pass
+            return
 
     # =========================================================
     # ERRO

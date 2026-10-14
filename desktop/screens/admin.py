@@ -111,6 +111,21 @@ class AdminPage(QWidget):
         self.usuario = usuario
         self.funcionarios = []
 
+        is_admin = (
+            isinstance(usuario, dict)
+            and str(usuario.get("role") or "").strip().lower() == "admin"
+        )
+        if not is_admin:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(24, 20, 24, 24)
+            msg = QLabel(
+                "Acesso restrito: apenas funcionários com perfil 'admin' "
+                "na tabela usuarios_ong podem acessar esta página."
+            )
+            msg.setStyleSheet("color: #E03131; font-weight: bold; font-size: 15px;")
+            layout.addWidget(msg)
+            return
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 24)
         layout.setSpacing(16)
