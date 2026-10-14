@@ -9,11 +9,11 @@ Este documento centraliza todas as pendências de desenvolvimento, arquitetura e
 *   **Credenciais:** Gerar e inserir as credenciais (`anon key` e URL do projeto) no script do webhook.
 *   **Webhook (Apps Script):** Implementar e testar o gatilho (`Trigger`) final no Google Apps Script (`supabase_webhook.js`). Realizar testes de envio com `HTTP POST` para verificar a inserção dos dados na base do Supabase em tempo real.
 
-### 1.2 Integração Front-end Desktop ↔ Supabase (Pessoas 6 e 7)
-*   **Autenticação:** Conectar o fluxo de login no aplicativo Python (`qt_app.py`) com a SDK do Supabase.
-*   **Adoções:** Implementar o *fetch* em tempo real das respostas de adoção do banco para a interface de avaliação.
-*   **Animais:** Finalizar o CRUD (Create, Read, Update, Delete) do catálogo de animais, conectando-o ao Supabase.
-*   **Storage:** Criar a rotina de upload de fotos do desktop diretamente para o *Supabase Storage* na tela de cadastro de um novo pet.
+### 1.2 Integração Front-end Desktop ↔ Supabase (Pessoas 6 e 7) [CONCLUÍDO]
+*   [x] **Autenticação e RBAC:** Conexão do fluxo de login no aplicativo Desktop com o Supabase Auth, validação do perfil na tabela `usuarios_ong` e restrição estrita de visualização da tela administrativa e lista de funcionários apenas para quem possui o atributo `role = 'admin'`.
+*   [x] **Adoções:** Implementação do *fetch* das respostas de adoção e triagem diretamente do Supabase (`interessados_service.py`), exibindo os scores e pareceres gerados pela IA.
+*   [x] **Animais:** CRUD completo do catálogo de animais integrado ao Supabase via `animais_service.py`.
+*   [x] **Storage:** Rotina de upload de fotos do desktop diretamente para o bucket público `animais` do *Supabase Storage*.
 
 ### 1.3 Módulo de Notificações Automáticas (Pessoa 8)
 *   **Motor de Disparo:** Desenvolver o script que fará o envio ativo de mensagens via API do WhatsApp (ou e-mail) para os adotantes baseando-se na mudança de status do pedido aprovado/reprovado no painel Desktop.
