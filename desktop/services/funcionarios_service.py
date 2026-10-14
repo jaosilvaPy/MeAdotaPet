@@ -30,6 +30,23 @@ _mock_funcionarios = [
 ]
 
 
+def obter_funcionario_mock(email):
+    """Busca funcionário mock por e-mail ou gera perfil coerente para testes."""
+    email_normalizado = (email or "").strip().casefold()
+    for funcionario in _mock_funcionarios:
+        if funcionario.get("email", "").strip().casefold() == email_normalizado:
+            return funcionario.copy()
+    is_admin = "admin" in email_normalizado
+    return {
+        "id": "mock-auto-id",
+        "nome": email.split("@", 1)[0] if email else "Usuário Teste",
+        "email": email,
+        "cargo": "Coordenação" if is_admin else "Atendente",
+        "role": "admin" if is_admin else "atendente",
+        "created_at": "2026-10-01T00:00:00+00:00",
+    }
+
+
 def listar_funcionarios():
     if MOCK_MODE:
         return [funcionario.copy() for funcionario in _mock_funcionarios]
