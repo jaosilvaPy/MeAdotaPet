@@ -24,18 +24,115 @@ Deno.serve(async (request) => {
   }
 
   try {
-    const authorization = request.headers.get("Authorization");
-    const token = authorization?.replace(/^Bearer\s+/i, "");
-    if (!token || token === authorization) {
-      return response(401, { error: "Autenticação necessária." });
-    }
-
     const url = Deno.env.get("SUPABASE_URL");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !anonKey || !serviceRoleKey) {
       console.error("Configuração de ambiente administrativa incompleta.");
       return response(500, { error: "Serviço administrativo indisponível." });
+    }
+
+    const adminClient = createClient(url, serviceRoleKey, {
+      auth: { persistSession: false },
+    });
+
+    const body = await request.json();
+
+    const findAuthUserByEmail = async (email: string) => {
+      const normalized = email.trim().toLowerCase();
+      for (let page = 1; ; page += 1) {
+        const { data: result, error: usersError } =
+          await adminClient.auth.admin.listUsers({ page, perPage: 100 });
+        if (usersError) throw new Error("Não foi possível consultar os usuários.");
+        const match = result.users.find((u) => (u.email ?? "").toLowerCase() === normalized);
+        if (match) return match;
+        if (result.users.length < 100) break;
+      }
+      return null;
+    };
+
+    if (
+      body.action === "check_reset_status" ||
+      body.action === "reset_password" ||
+      body.action === "request_reset"
+    ) {
+      const email = String(body.email ?? "").trim();
+      if (!email) {
+        return response(400, { error: "Informe o seu e-mail." });
+      }
+      const authUser = await findAuthUserByEmail(email);
+      if (!authUser) {
+        return response(404, { error: "Nenhum funcionário encontrado com este e-mail." });
+      }
+      const { data: profile, error: profileError } = await adminClient
+        .from("usuarios_ong")
+        .select("id, ativo, deve_redefinir_senha, solicitou_redefinicao_senha")
+        .eq("id", authUser.id)
+        .maybeSingle();
+      if (profileError || !profile) {
+        return response(404, { error: "Perfil de funcionário não localizado em usuarios_ong." });
+      }
+      if (profile.ativo === false) {
+        return response(403, {
+          error: "Sua conta está desativada. Entre em contato com a Administração da ONG.",
+        });
+      }
+
+      if (body.action === "check_reset_status") {
+        return response(200, {
+          data: {
+            ativo: profile.ativo !== false,
+            deve_redefinir_senha: Boolean(profile.deve_redefinir_senha),
+            solicitou_redefinicao_senha: Boolean(profile.solicitou_redefinicao_senha),
+          },
+        });
+      }
+
+      if (body.action === "request_reset") {
+        const { error: reqError } = await adminClient
+          .from("usuarios_ong")
+          .update({ solicitou_redefinicao_senha: true })
+          .eq("id", authUser.id);
+        if (reqError) {
+          throw new Error("Não foi possível registrar a solicitação de redefinição de senha.");
+        }
+        return response(200, { data: { id: authUser.id, solicitou_redefinicao_senha: true } });
+      }
+
+      if (!profile.deve_redefinir_senha) {
+        return response(403, {
+          error:
+            "Você já redefiniu sua senha anteriormente. Entre em contato com a Administração para autorizar uma nova redefinição.",
+        });
+      }
+
+      const newPassword = String(body.new_password ?? "");
+      if (newPassword.length < 6) {
+        return response(400, { error: "A nova senha deve ter pelo menos 6 caracteres." });
+      }
+
+      const { error: updateAuthError } = await adminClient.auth.admin.updateUserById(authUser.id, {
+        password: newPassword,
+      });
+      if (updateAuthError) {
+        return response(400, { error: updateAuthError.message });
+      }
+
+      const { error: updateProfileError } = await adminClient
+        .from("usuarios_ong")
+        .update({ deve_redefinir_senha: false, solicitou_redefinicao_senha: false })
+        .eq("id", authUser.id);
+      if (updateProfileError) {
+        throw new Error("A senha foi alterada, mas não foi possível atualizar o status de redefinição.");
+      }
+
+      return response(200, { data: { id: authUser.id } });
+    }
+
+    const authorization = request.headers.get("Authorization");
+    const token = authorization?.replace(/^Bearer\s+/i, "");
+    if (!token || token === authorization) {
+      return response(401, { error: "Autenticação necessária." });
     }
 
     const authClient = createClient(url, anonKey, {
@@ -46,24 +143,25 @@ Deno.serve(async (request) => {
       return response(401, { error: "Sessão inválida ou expirada." });
     }
 
-    const adminClient = createClient(url, serviceRoleKey, {
-      auth: { persistSession: false },
-    });
     const { data: caller, error: callerError } = await adminClient
       .from("usuarios_ong")
-      .select("role")
+      .select("role, ativo")
       .eq("id", authData.user.id)
       .maybeSingle();
     if (callerError) throw new Error("Não foi possível validar o perfil administrativo.");
+    if (caller?.ativo === false) {
+      return response(403, { error: "Sua conta está desativada." });
+    }
     if (caller?.role !== "admin") {
       return response(403, { error: "Apenas administradores podem gerenciar a equipe." });
     }
 
-    const body = await request.json();
     if (body.action === "list") {
       const { data, error } = await adminClient
         .from("usuarios_ong")
-        .select("id, nome, cargo, role, created_at")
+        .select(
+          "id, nome, cargo, role, ativo, deve_redefinir_senha, solicitou_redefinicao_senha, created_at"
+        )
         .order("nome");
       if (error) throw new Error("Não foi possível carregar a equipe.");
       const authUsers = [];
@@ -76,18 +174,25 @@ Deno.serve(async (request) => {
       }
       const emails = new Map(authUsers.map((user) => [user.id, user.email ?? ""]));
       return response(200, {
-        data: data.map((profile) => ({ ...profile, email: emails.get(profile.id) ?? "" })),
+        data: data.map((profile) => ({
+          ...profile,
+          ativo: profile.ativo !== false,
+          deve_redefinir_senha: Boolean(profile.deve_redefinir_senha),
+          solicitou_redefinicao_senha: Boolean(profile.solicitou_redefinicao_senha),
+          email: emails.get(profile.id) ?? "",
+        })),
       });
     }
 
     if (body.action === "create") {
       const { nome, email, cargo, role, password } = body;
-      if (!nome?.trim() || !email?.trim() || !password || !allowedRoles.has(role)) {
-        return response(400, { error: "Informe nome, e-mail, senha e perfil válidos." });
+      if (!nome?.trim() || !email?.trim() || !allowedRoles.has(role)) {
+        return response(400, { error: "Informe nome, e-mail e perfil válidos." });
       }
+      const initialPassword = password || `${crypto.randomUUID()}Aa1!`;
       const { data: created, error: createError } = await adminClient.auth.admin.createUser({
         email: email.trim(),
-        password,
+        password: initialPassword,
         email_confirm: true,
         user_metadata: { nome: nome.trim(), cargo: cargo?.trim() ?? "" },
       });
@@ -99,6 +204,9 @@ Deno.serve(async (request) => {
         nome: nome.trim(),
         cargo: cargo?.trim() || null,
         role,
+        ativo: true,
+        deve_redefinir_senha: true,
+        solicitou_redefinicao_senha: false,
       });
       if (profileError) {
         const { error: rollbackError } = await adminClient.auth.admin.deleteUser(created.user.id);
@@ -109,25 +217,26 @@ Deno.serve(async (request) => {
     }
 
     if (body.action === "update") {
-      const { id, nome, email, cargo, role, password } = body;
+      const { id, nome, email, cargo, role } = body;
       if (!id || !nome?.trim() || !email?.trim() || !allowedRoles.has(role)) {
         return response(400, { error: "Dados do funcionário inválidos." });
       }
       const { data: target, error: targetError } = await adminClient
         .from("usuarios_ong")
-        .select("id, role")
+        .select("id, role, ativo")
         .eq("id", id)
         .maybeSingle();
       if (targetError) throw new Error("Não foi possível validar o funcionário.");
       if (!target) return response(404, { error: "Funcionário não encontrado." });
-      if (target.role === "admin" && role !== "admin") {
+      if (target.role === "admin" && role !== "admin" && target.ativo !== false) {
         const { count, error } = await adminClient
           .from("usuarios_ong")
           .select("id", { count: "exact", head: true })
-          .eq("role", "admin");
+          .eq("role", "admin")
+          .eq("ativo", true);
         if (error) throw new Error("Não foi possível validar os administradores.");
         if ((count ?? 0) <= 1) {
-          return response(409, { error: "O sistema precisa manter ao menos um administrador." });
+          return response(409, { error: "O sistema precisa manter ao menos um administrador ativo." });
         }
       }
 
@@ -136,7 +245,6 @@ Deno.serve(async (request) => {
         email_confirm: true,
         user_metadata: { nome: nome.trim(), cargo: cargo?.trim() ?? "" },
       };
-      if (password) authUpdate.password = password;
       const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(id, authUpdate);
       if (authUpdateError) return response(400, { error: authUpdateError.message });
 
@@ -146,11 +254,57 @@ Deno.serve(async (request) => {
         .eq("id", id);
       if (profileError) {
         throw new Error(
-          "O acesso (e-mail/senha) foi atualizado, mas o perfil não foi salvo. "
+          "O acesso foi atualizado, mas o perfil não foi salvo. "
           + "Tente atualizar os dados do funcionário novamente.",
         );
       }
       return response(200, { data: { id } });
+    }
+
+    if (body.action === "authorize_reset") {
+      const { id } = body;
+      if (!id) return response(400, { error: "Funcionário inválido." });
+      const { error } = await adminClient
+        .from("usuarios_ong")
+        .update({ deve_redefinir_senha: true })
+        .eq("id", id);
+      if (error) throw new Error("Não foi possível autorizar a redefinição de senha.");
+      return response(200, {
+        data: { id, deve_redefinir_senha: true },
+      });
+    }
+
+    if (body.action === "set_active") {
+      const { id, ativo } = body;
+      const novoAtivo = Boolean(ativo);
+      if (!id) return response(400, { error: "Funcionário inválido." });
+      if (!novoAtivo && id === authData.user.id) {
+        return response(400, { error: "Não é possível desativar sua própria conta." });
+      }
+      const { data: target, error: targetError } = await adminClient
+        .from("usuarios_ong")
+        .select("id, role, ativo")
+        .eq("id", id)
+        .maybeSingle();
+      if (targetError) throw new Error("Não foi possível validar o funcionário.");
+      if (!target) return response(404, { error: "Funcionário não encontrado." });
+      if (!novoAtivo && target.role === "admin" && target.ativo !== false) {
+        const { count, error } = await adminClient
+          .from("usuarios_ong")
+          .select("id", { count: "exact", head: true })
+          .eq("role", "admin")
+          .eq("ativo", true);
+        if (error) throw new Error("Não foi possível validar os administradores.");
+        if ((count ?? 0) <= 1) {
+          return response(409, { error: "O sistema precisa manter ao menos um administrador ativo." });
+        }
+      }
+      const { error } = await adminClient
+        .from("usuarios_ong")
+        .update({ ativo: novoAtivo })
+        .eq("id", id);
+      if (error) throw new Error("Não foi possível alterar o status do funcionário.");
+      return response(200, { data: { id, ativo: novoAtivo } });
     }
 
     if (body.action === "delete") {

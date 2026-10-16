@@ -2,26 +2,25 @@ from datetime import date
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QHeaderView,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from services.funcionarios_service import (
+    alterar_status_funcionario,
+    autorizar_redefinicao_senha,
     listar_funcionarios,
-    remover_funcionario,
     salvar_funcionario,
 )
 from services.supabase_client import MOCK_MODE
@@ -40,10 +39,34 @@ class FuncionarioDialog(QDialog):
         self.setWindowTitle(
             "Editar funcionário" if funcionario else "Adicionar funcionário"
         )
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(460)
+        self.setStyleSheet(
+            """
+            QDialog {
+                background: #FFFFFF;
+                color: #172033;
+            }
+            QLabel {
+                color: #172033;
+                background: transparent;
+                font-weight: 600;
+            }
+            QLineEdit, QComboBox {
+                background: #FFFFFF;
+                color: #172033;
+                border: 1px solid #CBD5E1;
+                border-radius: 7px;
+                padding: 9px;
+            }
+            """
+        )
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
+
         form = QFormLayout()
+        form.setSpacing(10)
 
         self.nome = QLineEdit(self.funcionario.get("nome", ""))
         self.email = QLineEdit(self.funcionario.get("email", ""))
@@ -54,24 +77,26 @@ class FuncionarioDialog(QDialog):
         current_role = self.funcionario.get("role", "atendente")
         self.role.setCurrentIndex(max(0, self.role.findData(current_role)))
 
-        self.password = QLineEdit()
-        self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password.setPlaceholderText(
-            "Obrigatória para novo funcionário" if not funcionario
-            else "Deixe em branco para manter a senha atual"
-        )
-
-        form.addRow("Nome", self.nome)
-        form.addRow("E-mail", self.email)
-        form.addRow("Cargo", self.cargo)
-        form.addRow("Perfil de acesso", self.role)
-        form.addRow("Senha inicial / nova senha", self.password)
+        form.addRow("Nome:", self.nome)
+        form.addRow("E-mail:", self.email)
+        form.addRow("Cargo:", self.cargo)
+        form.addRow("Perfil de acesso:", self.role)
         layout.addLayout(form)
+
+        info_senha = QLabel(
+            "Nota: O próprio funcionário definirá sua senha na primeira tentativa de login "
+            "(ou quando a redefinição for autorizada pela Administração)."
+        )
+        info_senha.setWordWrap(True)
+        info_senha.setStyleSheet("color: #475569; font-size: 12px; font-weight: 400; padding-top: 4px;")
+        layout.addWidget(info_senha)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
             | QDialogButtonBox.StandardButton.Cancel
         )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Salvar")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -82,19 +107,12 @@ class FuncionarioDialog(QDialog):
         if not nome or not email or "@" not in email:
             raise ValueError("Informe um nome e um e-mail válido.")
 
-        password = self.password.text()
-        if not self.funcionario and not password:
-            raise ValueError("Informe uma senha inicial para o funcionário.")
-
-        dados = {
+        return {
             "nome": nome,
             "email": email,
             "cargo": self.cargo.text().strip(),
             "role": self.role.currentData(),
         }
-        if password:
-            dados["password"] = password
-        return dados
 
     def accept(self):
         try:
@@ -127,156 +145,150 @@ class AdminPage(QWidget):
             return
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 24)
+        layout.setContentsMargins(28, 22, 28, 24)
         layout.setSpacing(16)
 
         heading = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(4)
-        title = QLabel("Administração da equipe")
+        title = QLabel("Administração da Equipe")
         title.setObjectName("pageTitle")
+        title.setStyleSheet("color: #0F172A; font-size: 24px; font-weight: 800;")
         subtitle = QLabel(
-            "Filtre por perfil e gerencie os acessos dos funcionários da ONG."
+            "Gerencie os funcionários da ONG, acompanhe solicitações de troca de senha e controle contas ativas ou desativadas."
         )
-        subtitle.setObjectName("muted")
+        subtitle.setStyleSheet("color: #475569; font-size: 13px;")
         titles.addWidget(title)
         titles.addWidget(subtitle)
         heading.addLayout(titles)
         heading.addStretch()
 
         add = QPushButton("+  Adicionar funcionário")
-        add.setObjectName("newButton")
+        add.setCursor(Qt.CursorShape.PointingHandCursor)
+        add.setStyleSheet(
+            "QPushButton { background: #1D4ED8; color: #FFFFFF; border: none; "
+            "border-radius: 8px; padding: 11px 18px; font-size: 13px; font-weight: 700; }"
+            "QPushButton:hover { background: #1E40AF; }"
+        )
         add.clicked.connect(self.adicionar_funcionario)
         heading.addWidget(add)
         layout.addLayout(heading)
 
         metrics = QHBoxLayout()
-        metrics.setSpacing(10)
+        metrics.setSpacing(12)
         self.metric_total, self.metric_total_value = self._create_metric(
-            "EQUIPE", "0"
+            "FUNCIONÁRIOS ATIVOS", "0", "#1E40AF"
         )
         self.metric_admins, self.metric_admins_value = self._create_metric(
-            "ADMINISTRADORES", "0"
+            "ADMINISTRADORES", "0", "#4338CA"
         )
         self.metric_attendance, self.metric_attendance_value = self._create_metric(
-            "ATENDIMENTO", "0"
+            "ATENDIMENTO / VOLUNTÁRIOS", "0", "#047857"
+        )
+        self.metric_requests, self.metric_requests_value = self._create_metric(
+            "SOLICITAÇÕES DE SENHA", "0", "#B45309"
         )
         metrics.addWidget(self.metric_total, 1)
         metrics.addWidget(self.metric_admins, 1)
         metrics.addWidget(self.metric_attendance, 1)
-        metrics.addStretch(2)
+        metrics.addWidget(self.metric_requests, 1)
         layout.addLayout(metrics)
 
         if MOCK_MODE:
             notice = QLabel(
-                "Modo de teste: alterações ficam apenas nesta execução."
+                "Modo de teste ativo: as alterações de equipe, status e senhas ficam salvas durante esta execução."
             )
-            notice.setObjectName("loginNotice")
+            notice.setStyleSheet(
+                "background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; "
+                "border-radius: 8px; padding: 10px 14px; font-size: 12px; font-weight: 600;"
+            )
             layout.addWidget(notice)
 
-        filters = QHBoxLayout()
+        filters_frame = QFrame()
+        filters_frame.setStyleSheet(
+            "QFrame { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; }"
+        )
+        filters = QHBoxLayout(filters_frame)
+        filters.setContentsMargins(14, 12, 14, 12)
         filters.setSpacing(12)
+
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar por nome ou e-mail...")
+        self.search.setPlaceholderText("Buscar funcionário por nome ou e-mail...")
         self.search.setClearButtonEnabled(True)
+        self.search.setStyleSheet(
+            "QLineEdit { background: #F8FAFC; color: #0F172A; border: 1px solid #CBD5E1; "
+            "border-radius: 8px; padding: 9px 12px; font-size: 13px; }"
+            "QLineEdit:focus { border: 1px solid #2563EB; background: #FFFFFF; }"
+        )
         self.search.textChanged.connect(self._aplicar_filtros)
         filters.addWidget(self.search, 3)
 
-        self.role_filter = QComboBox()
-        self.role_filter.addItem("Todos os perfis", "")
-        for label, value in ROLES.items():
-            self.role_filter.addItem(label, value)
-        self.role_filter.currentIndexChanged.connect(self._aplicar_filtros)
-        filters.addWidget(self.role_filter, 1)
+        self.status_filter = QComboBox()
+        self.status_filter.addItem("Status: Todos (Ativos e Desativados)", "")
+        self.status_filter.addItem("Status: Somente Ativos", "ativo")
+        self.status_filter.addItem("Status: Somente Desativados", "inativo")
+        self.status_filter.addItem("Status: Solicitaram troca de senha", "solicitou_senha")
+        self.status_filter.setStyleSheet(
+            "QComboBox { background: #F8FAFC; color: #0F172A; border: 1px solid #CBD5E1; "
+            "border-radius: 8px; padding: 9px 12px; font-size: 13px; font-weight: 600; }"
+        )
+        self.status_filter.currentIndexChanged.connect(self._aplicar_filtros)
+        filters.addWidget(self.status_filter, 2)
 
-        refresh = QPushButton("Atualizar")
-        refresh.setObjectName("secondaryButton")
+        self.role_filter = QComboBox()
+        self.role_filter.addItem("Perfil: Todos os perfis", "")
+        for label, value in ROLES.items():
+            self.role_filter.addItem(f"Perfil: {label}", value)
+        self.role_filter.setStyleSheet(
+            "QComboBox { background: #F8FAFC; color: #0F172A; border: 1px solid #CBD5E1; "
+            "border-radius: 8px; padding: 9px 12px; font-size: 13px; font-weight: 600; }"
+        )
+        self.role_filter.currentIndexChanged.connect(self._aplicar_filtros)
+        filters.addWidget(self.role_filter, 2)
+
+        refresh = QPushButton("Atualizar lista")
+        refresh.setCursor(Qt.CursorShape.PointingHandCursor)
+        refresh.setStyleSheet(
+            "QPushButton { background: #F1F5F9; color: #1E293B; border: 1px solid #CBD5E1; "
+            "border-radius: 8px; padding: 9px 16px; font-size: 13px; font-weight: 700; }"
+            "QPushButton:hover { background: #E2E8F0; }"
+        )
         refresh.clicked.connect(self.carregar_funcionarios)
         filters.addWidget(refresh)
-        layout.addLayout(filters)
+        layout.addWidget(filters_frame)
 
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(
-            ["USUÁRIO", "CARGO", "PERFIL", "DATA DE CADASTRO", "GERENCIAR"]
-        )
-        self.table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-        self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(False)
-        self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(76)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
-        header.setStretchLastSection(False)
-        self.table.setColumnWidth(0, 320)
-        self.table.setColumnWidth(1, 145)
-        self.table.setColumnWidth(2, 145)
-        self.table.setColumnWidth(3, 170)
-        self.table.setColumnWidth(4, 250)
-        self.table.setStyleSheet(
-            """
-            QTableWidget {
-                background: #FFFFFF;
-                border: 1px solid #E5E9F0;
-                border-radius: 10px;
-                color: #172033;
-                selection-background-color: #F1F5F9;
-            }
-            QHeaderView::section {
-                background: #F8FAFC;
-                color: #64748B;
-                border: none;
-                border-bottom: 1px solid #E5E9F0;
-                padding: 12px 14px;
-                font-size: 10px;
-                font-weight: 700;
-            }
-            """
-        )
-        self.table.verticalScrollBar().setStyleSheet(
-            """
-            QScrollBar:vertical {
-                background: #F8FAFC;
-                width: 10px;
-                margin: 2px;
-                border: none;
-            }
-            QScrollBar::handle:vertical {
-                background: #CBD5E1;
-                min-height: 28px;
-                border-radius: 5px;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0;
-            }
-            """
-        )
-        layout.addWidget(self.table, 1)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        self.cards_container = QWidget()
+        self.cards_container.setStyleSheet("background: transparent;")
+        self.cards_layout = QVBoxLayout(self.cards_container)
+        self.cards_layout.setContentsMargins(0, 4, 4, 12)
+        self.cards_layout.setSpacing(12)
+        self.scroll.setWidget(self.cards_container)
+        layout.addWidget(self.scroll, 1)
 
         self.carregar_funcionarios()
 
     @staticmethod
-    def _create_metric(caption, value):
-        card = QWidget()
+    def _create_metric(caption, value, value_color="#1E5AA0"):
+        card = QFrame()
         card.setStyleSheet(
-            "background: #FFFFFF; border: 1px solid #E5E9F0; "
-            "border-radius: 10px;"
+            "QFrame { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; }"
         )
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(14, 10, 14, 10)
-        card_layout.setSpacing(2)
+        card_layout.setContentsMargins(16, 12, 16, 12)
+        card_layout.setSpacing(4)
 
         value_label = QLabel(value)
         value_label.setStyleSheet(
-            "border: none; color: #1E5AA0; font-size: 20px; font-weight: 700;"
+            f"border: none; background: transparent; color: {value_color}; font-size: 22px; font-weight: 800;"
         )
         caption_label = QLabel(caption)
         caption_label.setStyleSheet(
-            "border: none; color: #64748B; font-size: 10px; font-weight: 700;"
+            "border: none; background: transparent; color: #475569; font-size: 11px; font-weight: 700;"
         )
         card_layout.addWidget(value_label)
         card_layout.addWidget(caption_label)
@@ -289,134 +301,117 @@ class AdminPage(QWidget):
             QMessageBox.critical(self, "Erro ao carregar equipe", str(error))
             return
 
+        ativos = [f for f in self.funcionarios if f.get("ativo", True)]
         total_admins = sum(
             funcionario.get("role") == "admin"
-            for funcionario in self.funcionarios
+            for funcionario in ativos
         )
         total_atendimento = sum(
             funcionario.get("role") in {"atendente", "voluntario"}
+            for funcionario in ativos
+        )
+        total_solicitacoes = sum(
+            bool(funcionario.get("solicitou_redefinicao_senha", False))
             for funcionario in self.funcionarios
         )
-        self.metric_total_value.setText(str(len(self.funcionarios)))
+        self.metric_total_value.setText(str(len(ativos)))
         self.metric_admins_value.setText(str(total_admins))
         self.metric_attendance_value.setText(str(total_atendimento))
+        self.metric_requests_value.setText(str(total_solicitacoes))
         self._aplicar_filtros()
+
+    def _limpar_cards(self):
+        while self.cards_layout.count():
+            item = self.cards_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
 
     def _aplicar_filtros(self, *_):
         termo = self.search.text().strip().casefold()
         role = self.role_filter.currentData()
-        funcionarios_visiveis = [
-            funcionario
-            for funcionario in self.funcionarios
-            if (not role or funcionario.get("role") == role)
-            and (
-                not termo
-                or termo in str(funcionario.get("nome", "")).casefold()
-                or termo in str(funcionario.get("email", "")).casefold()
-            )
-        ]
-        self.table.setRowCount(len(funcionarios_visiveis))
-        role_names = {value: label for label, value in ROLES.items()}
-        for row, funcionario in enumerate(funcionarios_visiveis):
-            self.table.setRowHeight(row, 76)
-            self.table.setCellWidget(row, 0, self._create_user_cell(funcionario))
-            self.table.setCellWidget(
-                row,
-                1,
-                self._create_tag_cell(
-                    funcionario.get("cargo") or "Cargo não definido",
-                    "#F1F5F9",
-                    "#475569",
-                ),
-            )
-            role = funcionario.get("role")
-            role_colors = {
-                "admin": ("#EEF2FF", "#4338CA"),
-                "atendente": ("#ECFDF5", "#047857"),
-                "voluntario": ("#FFF7ED", "#C2410C"),
-            }
-            role_background, role_foreground = role_colors.get(
-                role, ("#F1F5F9", "#475569")
-            )
-            self.table.setCellWidget(
-                row,
-                2,
-                self._create_tag_cell(
-                    role_names.get(role, "Não definido"),
-                    role_background,
-                    role_foreground,
-                ),
-            )
-            created_at = QTableWidgetItem(
-                self._format_created_at(funcionario.get("created_at"))
-            )
-            created_at.setTextAlignment(
-                Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter
-            )
-            created_at.setForeground(Qt.GlobalColor.darkGray)
-            self.table.setItem(row, 3, created_at)
+        status_filtro = self.status_filter.currentData()
 
-            actions = QWidget()
-            actions_layout = QHBoxLayout(actions)
-            actions_layout.setContentsMargins(8, 4, 8, 4)
-            actions_layout.setSpacing(8)
+        funcionarios_visiveis = []
+        for funcionario in self.funcionarios:
+            ativo = funcionario.get("ativo", True)
+            solicitou = bool(funcionario.get("solicitou_redefinicao_senha", False))
+            if status_filtro == "ativo" and not ativo:
+                continue
+            if status_filtro == "inativo" and ativo:
+                continue
+            if status_filtro == "solicitou_senha" and not solicitou:
+                continue
+            if role and funcionario.get("role") != role:
+                continue
+            if termo and (
+                termo not in str(funcionario.get("nome", "")).casefold()
+                and termo not in str(funcionario.get("email", "")).casefold()
+            ):
+                continue
+            funcionarios_visiveis.append(funcionario)
 
-            edit_button = QPushButton("Editar")
-            edit_button.setObjectName("secondaryButton")
-            edit_button.setFixedSize(82, 38)
-            edit_button.clicked.connect(
-                lambda checked=False, employee_id=funcionario["id"]:
-                self.editar_funcionario(employee_id)
+        self._limpar_cards()
+
+        if not funcionarios_visiveis:
+            vazio = QLabel("Nenhum funcionário encontrado para os filtros selecionados.")
+            vazio.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            vazio.setStyleSheet(
+                "background: #FFFFFF; color: #64748B; border: 1px dashed #CBD5E1; "
+                "border-radius: 10px; padding: 32px; font-size: 14px; font-weight: 600;"
             )
-            remove_button = QPushButton("Remover")
-            remove_button.setObjectName("logoutButton")
-            remove_button.setFixedSize(92, 38)
-            remove_button.setStyleSheet(
-                "QPushButton { color: #BA1A1A; background: #FFF5F5; "
-                "border: 1px solid #FFD1D1; border-radius: 8px; padding: 6px; }"
-                "QPushButton:hover { background: #FEE2E2; }"
-            )
-            remove_button.clicked.connect(
-                lambda checked=False, employee_id=funcionario["id"]:
-                self.excluir_funcionario(employee_id)
-            )
-            actions_layout.addWidget(edit_button)
-            actions_layout.addWidget(remove_button)
-            actions_layout.addStretch()
-            self.table.setCellWidget(row, 4, actions)
+            self.cards_layout.addWidget(vazio)
+            self.cards_layout.addStretch()
+            return
+
+        for funcionario in funcionarios_visiveis:
+            self.cards_layout.addWidget(self._criar_card_funcionario(funcionario))
+        self.cards_layout.addStretch()
 
     @staticmethod
-    def _create_tag_cell(text, background, foreground):
-        cell = QWidget()
-        layout = QHBoxLayout(cell)
-        layout.setContentsMargins(12, 4, 8, 4)
-        layout.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-
-        tag = QLabel(str(text))
-        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tag.setStyleSheet(
+    def _criar_badge(texto, bg_color, text_color, border_color=None):
+        badge = QLabel(str(texto))
+        borda = border_color or bg_color
+        badge.setStyleSheet(
             f"""
             QLabel {{
-                color: {foreground};
-                background: {background};
-                border: 1px solid {background};
+                background: {bg_color};
+                color: {text_color};
+                border: 1px solid {borda};
                 border-radius: 12px;
-                padding: 6px 11px;
-                font-size: 11px;
+                padding: 5px 12px;
+                font-size: 12px;
                 font-weight: 700;
             }}
             """
         )
-        layout.addWidget(tag)
-        return cell
+        return badge
 
-    @staticmethod
-    def _create_user_cell(funcionario):
-        cell = QWidget()
-        row = QHBoxLayout(cell)
-        row.setContentsMargins(10, 4, 10, 4)
-        row.setSpacing(12)
+    def _criar_card_funcionario(self, funcionario):
+        ativo = funcionario.get("ativo", True)
+        deve_redefinir = bool(funcionario.get("deve_redefinir_senha", False))
+        solicitou = bool(funcionario.get("solicitou_redefinicao_senha", False))
 
+        card = QFrame()
+        if solicitou:
+            card.setStyleSheet(
+                "QFrame#empCard { background: #FFFBEB; border: 2px solid #F59E0B; border-radius: 12px; }"
+            )
+        elif not ativo:
+            card.setStyleSheet(
+                "QFrame#empCard { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 12px; }"
+            )
+        else:
+            card.setStyleSheet(
+                "QFrame#empCard { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; }"
+            )
+        card.setObjectName("empCard")
+
+        row = QHBoxLayout(card)
+        row.setContentsMargins(18, 16, 18, 16)
+        row.setSpacing(16)
+
+        # 1. Avatar + Identificação
         name = str(funcionario.get("nome") or "Usuário")
         parts = name.strip().split()
         initials = (
@@ -426,28 +421,141 @@ class AdminPage(QWidget):
         )
         avatar = QLabel(initials)
         avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        avatar.setFixedSize(42, 42)
+        avatar.setFixedSize(48, 48)
+        avatar_bg = "#DBEAFE" if ativo else "#E2E8F0"
+        avatar_fg = "#1E40AF" if ativo else "#64748B"
         avatar.setStyleSheet(
-            "background: #EAF0FA; color: #1E5AA0; border: none; "
-            "border-radius: 12px; font-weight: 700;"
+            f"background: {avatar_bg}; color: {avatar_fg}; border: none; "
+            "border-radius: 12px; font-size: 15px; font-weight: 800;"
         )
         row.addWidget(avatar)
 
-        details = QVBoxLayout()
-        details.setContentsMargins(0, 0, 0, 0)
-        details.setSpacing(2)
+        info_col = QVBoxLayout()
+        info_col.setSpacing(4)
+
         name_label = QLabel(name)
         name_label.setStyleSheet(
-            "border: none; background: transparent; font-weight: 700;"
+            "color: #0F172A; font-size: 15px; font-weight: 800; background: transparent; border: none;"
         )
-        email_label = QLabel(str(funcionario.get("email") or ""))
-        email_label.setStyleSheet(
-            "border: none; background: transparent; color: #64748B; font-size: 11px;"
+        email_text = str(funcionario.get("email") or "Sem e-mail")
+        cadastro_text = self._format_created_at(funcionario.get("created_at"))
+        sub_label = QLabel(f"{email_text}  •  Cadastrado em {cadastro_text}")
+        sub_label.setStyleSheet(
+            "color: #475569; font-size: 12px; font-weight: 500; background: transparent; border: none;"
         )
-        details.addWidget(name_label)
-        details.addWidget(email_label)
-        row.addLayout(details, 1)
-        return cell
+        info_col.addWidget(name_label)
+        info_col.addWidget(sub_label)
+
+        # Linha de Badges (Status, Perfil, Cargo, Estado da Senha)
+        badges_row = QHBoxLayout()
+        badges_row.setSpacing(8)
+
+        if ativo:
+            badges_row.addWidget(self._criar_badge("● Ativo", "#DCFCE7", "#166534", "#86EFAC"))
+        else:
+            badges_row.addWidget(self._criar_badge("● Desativado", "#FEE2E2", "#991B1B", "#FCA5A5"))
+
+        role = funcionario.get("role")
+        role_names = {value: label for label, value in ROLES.items()}
+        role_colors = {
+            "admin": ("#EEF2FF", "#3730A3", "#C7D2FE"),
+            "atendente": ("#ECFDF5", "#065F46", "#A7F3D0"),
+            "voluntario": ("#FFF7ED", "#9A3412", "#FED7AA"),
+        }
+        r_bg, r_fg, r_border = role_colors.get(role, ("#F1F5F9", "#334155", "#CBD5E1"))
+        badges_row.addWidget(
+            self._criar_badge(f"Perfil: {role_names.get(role, 'Não definido')}", r_bg, r_fg, r_border)
+        )
+
+        cargo_texto = funcionario.get("cargo") or "Cargo não informado"
+        badges_row.addWidget(
+            self._criar_badge(f"Cargo: {cargo_texto}", "#F1F5F9", "#334155", "#CBD5E1")
+        )
+
+        if solicitou:
+            badges_row.addWidget(
+                self._criar_badge(
+                    "🔔 Solicitou troca de senha"
+                    if not deve_redefinir
+                    else "🔑 Troca autorizada (aguardando usuário)",
+                    "#FEF3C7" if not deve_redefinir else "#DBEAFE",
+                    "#92400E" if not deve_redefinir else "#1E40AF",
+                    "#F59E0B" if not deve_redefinir else "#93C5FD",
+                )
+            )
+
+        badges_row.addStretch()
+        info_col.addLayout(badges_row)
+        row.addLayout(info_col, 1)
+
+        # 2. Botões de Ação claros e legíveis
+        actions_row = QHBoxLayout()
+        actions_row.setSpacing(10)
+
+        edit_button = QPushButton("Editar dados")
+        edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit_button.setFixedHeight(38)
+        edit_button.setStyleSheet(
+            "QPushButton { background: #EFF6FF; color: #1E40AF; border: 1px solid #BFDBFE; "
+            "border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 700; }"
+            "QPushButton:hover { background: #DBEAFE; }"
+        )
+        edit_button.clicked.connect(
+            lambda checked=False, employee_id=funcionario["id"]:
+            self.editar_funcionario(employee_id)
+        )
+        actions_row.addWidget(edit_button)
+
+        if solicitou:
+            if deve_redefinir:
+                reset_button = QPushButton("✓ Autorizado (aguardando troca)")
+                reset_button.setEnabled(False)
+                reset_button.setFixedHeight(38)
+                reset_button.setStyleSheet(
+                    "QPushButton { background: #DBEAFE; color: #1E40AF; border: 1px solid #93C5FD; "
+                    "border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 700; }"
+                )
+            else:
+                reset_button = QPushButton("🔑 Autorizar pedido de senha")
+                reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
+                reset_button.setEnabled(ativo)
+                reset_button.setFixedHeight(38)
+                reset_button.setStyleSheet(
+                    "QPushButton { background: #D97706; color: #FFFFFF; border: none; "
+                    "border-radius: 8px; padding: 8px 16px; font-size: 12px; font-weight: 800; }"
+                    "QPushButton:hover { background: #B45309; }"
+                    "QPushButton:disabled { background: #E2E8F0; color: #94A3B8; }"
+                )
+                reset_button.clicked.connect(
+                    lambda checked=False, employee_id=funcionario["id"]:
+                    self.liberar_redefinicao_senha(employee_id)
+                )
+            actions_row.addWidget(reset_button)
+
+        toggle_button = QPushButton("Desativar conta" if ativo else "Reativar conta")
+        toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        toggle_button.setFixedHeight(38)
+        if ativo:
+            toggle_button.setStyleSheet(
+                "QPushButton { color: #B91C1C; background: #FEF2F2; "
+                "border: 1px solid #FECACA; border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 700; }"
+                "QPushButton:hover { background: #FEE2E2; }"
+            )
+        else:
+            toggle_button.setStyleSheet(
+                "QPushButton { color: #15803D; background: #F0FDF4; "
+                "border: 1px solid #86EFAC; border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 700; }"
+                "QPushButton:hover { background: #DCFCE7; }"
+            )
+        toggle_button.clicked.connect(
+            lambda checked=False, employee_id=funcionario["id"]:
+            self.alternar_status_funcionario(employee_id)
+        )
+
+        actions_row.addWidget(toggle_button)
+        row.addLayout(actions_row)
+
+        return card
 
     @staticmethod
     def _format_created_at(value):
@@ -485,7 +593,7 @@ class AdminPage(QWidget):
             return
         self.carregar_funcionarios()
 
-    def excluir_funcionario(self, funcionario_id):
+    def liberar_redefinicao_senha(self, funcionario_id):
         funcionario = next(
             (item for item in self.funcionarios if item["id"] == funcionario_id),
             None,
@@ -494,17 +602,55 @@ class AdminPage(QWidget):
             return
         answer = QMessageBox.question(
             self,
-            "Remover funcionário",
-            f"Remover o acesso de {funcionario.get('nome', 'este funcionário')}? "
-            "Esta ação não pode ser desfeita.",
+            "Autorizar redefinição de senha",
+            f"Autorizar que {funcionario.get('nome', 'este funcionário')} redefina "
+            "a própria senha na próxima tentativa de login?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            autorizar_redefinicao_senha(funcionario["id"])
+            QMessageBox.information(
+                self,
+                "Redefinição autorizada",
+                f"A redefinição de senha foi liberada para {funcionario.get('nome')}.\n\n"
+                "O próprio usuário poderá cadastrar a nova senha no próximo login.",
+            )
+        except Exception as error:
+            QMessageBox.critical(
+                self, "Erro ao autorizar redefinição", str(error)
+            )
+            return
+        self.carregar_funcionarios()
+
+    def alternar_status_funcionario(self, funcionario_id):
+        funcionario = next(
+            (item for item in self.funcionarios if item["id"] == funcionario_id),
+            None,
+        )
+        if not funcionario:
+            return
+        ativo_atual = funcionario.get("ativo", True)
+        novo_status = not ativo_atual
+        acao = "desativar" if ativo_atual else "reativar"
+        answer = QMessageBox.question(
+            self,
+            f"{acao.capitalize()} funcionário",
+            f"Deseja {acao} o funcionário {funcionario.get('nome', '')}?\n\n"
+            "O registro será mantido no histórico da equipe.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
-            remover_funcionario(funcionario["id"])
+            alterar_status_funcionario(funcionario["id"], novo_status)
         except Exception as error:
-            QMessageBox.critical(self, "Erro ao remover funcionário", str(error))
+            QMessageBox.critical(
+                self, f"Erro ao {acao} funcionário", str(error)
+            )
             return
         self.carregar_funcionarios()
+

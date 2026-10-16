@@ -33,3 +33,11 @@ Para garantir que senhas não sejam descobertas por ataques de força bruta, a a
 * **Limite de Tentativas:** O sistema bloqueará temporária ou definitivamente a conta do funcionário no Supabase após **5 tentativas falhas** consecutivas de login.
 * **Fluxo de Recuperação e Auditoria:** O usuário não poderá desbloquear a conta de forma autônoma. A tela do aplicativo (.exe) o instruirá a entrar em contato com os responsáveis pela TI/Gestão da ONG.
 * **Desbloqueio Manual:** O administrador fará uma averiguação de segurança junto ao voluntário (ex: esquecimento legítimo de senha vs. tentativa externa não autorizada) e só então fará o desbloqueio no painel de controle do Supabase, solicitando a alteração imediata da senha.
+
+## 5. Redefinição de Senha no Primeiro Acesso e Desativação de Funcionários
+
+* **Redefinição no Primeiro Login (`deve_redefinir_senha`):** Todo novo funcionário inicia com `deve_redefinir_senha = true`. Na primeira tentativa de login, o próprio usuário define sua senha pessoal e o campo passa para `false`.
+* **Solicitação de Troca de Senha (`solicitou_redefinicao_senha`):** Caso o usuário aperte em "Trocar senha" (no menu do perfil ou na tela de login após o primeiro acesso), exibe-se uma tela de confirmação. Ao confirmar, `solicitou_redefinicao_senha` passa para `true`, destacando o pedido para o Administrador na tela de Administração.
+* **Autorização pelo Administrador:** Na tela de Administração, o aviso e o botão para autorizar a redefinição aparecem somente quando o usuário solicita a troca de senha (`solicitou_redefinicao_senha = true`). Ao autorizar, `deve_redefinir_senha` passa para `true`; o administrador não define a senha pelo usuário, e o próprio funcionário a redefinirá no próximo login (quando ambos os campos voltam a `false` e o botão desaparece).
+* **Desativação sem Exclusão (`ativo`):** O administrador pode desativar ou reativar funcionários (`ativo = false/true`) preservando o registro histórico em `usuarios_ong` e filtrando por Ativos e Desativados.
+

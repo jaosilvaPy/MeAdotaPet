@@ -98,8 +98,16 @@ CREATE TABLE IF NOT EXISTS public.usuarios_ong (
     nome TEXT NOT NULL,
     cargo TEXT,
     role TEXT NOT NULL DEFAULT 'atendente',
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    deve_redefinir_senha BOOLEAN NOT NULL DEFAULT TRUE,
+    solicitou_redefinicao_senha BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.usuarios_ong
+    ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS deve_redefinir_senha BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS solicitou_redefinicao_senha BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- -----------------------------------------------------------------------------
 -- Row Level Security (conforme docs/Arquitetura e Backend/09 - Autenticação)
