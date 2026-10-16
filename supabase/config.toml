@@ -1,0 +1,7 @@
+# Configuração de Edge Functions do Supabase
+# verify_jwt = false permite que as rotas pré-login (check_reset_status, request_reset,
+# reset_password) funcionem com chaves públicas (anon / sb_publishable_...), enquanto
+# as rotas autenticadas e administrativas validam o Bearer token internamente via auth.getUser().
+
+[functions.admin-funcionarios]
+verify_jwt = false

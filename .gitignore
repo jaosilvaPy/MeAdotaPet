@@ -1,4 +1,4 @@
-﻿# Arquivos de Dependências
+# Arquivos de Dependências
 node_modules/
 
 # Chaves e Variáveis de Ambiente (CRÍTICO)
@@ -31,3 +31,4 @@ __pycache__/
 AGENTS.local.md
 
 .venv/
+.agent/
