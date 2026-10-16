@@ -2,17 +2,87 @@ import logging
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QFrame,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from services.funcionarios_service import obter_funcionario_mock
+from services.funcionarios_service import (
+    autenticar_funcionario_mock,
+    redefinir_senha_autorizada,
+    solicitar_redefinicao_senha,
+    verificar_status_redefinicao,
+)
 from services.supabase_client import MOCK_MODE, supabase
+
+
+class RedefinirSenhaDialog(QDialog):
+    def __init__(self, parent=None, email=""):
+        super().__init__(parent)
+        self.email = email
+        self.senha_salva = None
+        self.setWindowTitle("Redefinir senha de acesso")
+        self.setMinimumWidth(400)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+
+        info = QLabel(
+            f"Defina uma nova senha para a conta:\n{email}\n\n"
+            "Após confirmar, novas redefinições dependerão de autorização da Administração."
+        )
+        info.setWordWrap(True)
+        info.setStyleSheet("color: #475569; font-size: 12px;")
+        layout.addWidget(info)
+
+        form = QFormLayout()
+        self.nova_senha_input = QLineEdit()
+        self.nova_senha_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.nova_senha_input.setPlaceholderText("Mínimo de 6 caracteres")
+
+        self.confirmar_senha_input = QLineEdit()
+        self.confirmar_senha_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.confirmar_senha_input.setPlaceholderText("Repita a nova senha")
+
+        form.addRow("Nova senha", self.nova_senha_input)
+        form.addRow("Confirmar senha", self.confirmar_senha_input)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Salvar nova senha")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def nova_senha(self):
+        senha = self.nova_senha_input.text()
+        confirmacao = self.confirmar_senha_input.text()
+        if len(senha) < 6:
+            raise ValueError("A nova senha deve ter pelo menos 6 caracteres.")
+        if senha != confirmacao:
+            raise ValueError("A confirmação da senha não confere.")
+        return senha
+
+    def accept(self):
+        try:
+            senha = self.nova_senha()
+            redefinir_senha_autorizada(self.email, senha)
+            self.senha_salva = senha
+        except Exception as error:
+            QMessageBox.warning(self, "Não foi possível redefinir a senha", str(error))
+            return
+        super().accept()
 
 
 class LoginPage(QWidget):
@@ -20,6 +90,7 @@ class LoginPage(QWidget):
         super().__init__()
 
         self.on_success = on_success
+        self._em_redefinicao = False
 
         self._build_ui()
 
@@ -77,8 +148,9 @@ class LoginPage(QWidget):
 
         if MOCK_MODE:
             notice = QLabel(
-                "Modo de teste ativo: use 'ana.admin@example.org' para testar como "
-                "Admin ou 'bruno.atendimento@example.org' como Atendente."
+                "Modo de teste ativo: use 'ana.admin@example.org' (Admin) "
+                "ou 'bruno.atendimento@example.org' (Atendente). "
+                "No 1º acesso, defina sua senha para entrar."
             )
         else:
             notice = QLabel(
@@ -137,16 +209,28 @@ class LoginPage(QWidget):
         card_layout.addWidget(self.error)
 
         # -----------------------------------------------------
-        # Botão
+        # Botões
         # -----------------------------------------------------
 
         button = QPushButton("Entrar")
         button.setObjectName("loginButton")
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setMinimumHeight(44)
+        button.setAutoDefault(False)
+        button.setDefault(False)
         button.clicked.connect(self.login)
 
         card_layout.addWidget(button)
+
+        reset_button = QPushButton("Redefinir senha")
+        reset_button.setObjectName("secondaryButton")
+        reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        reset_button.setMinimumHeight(38)
+        reset_button.setAutoDefault(False)
+        reset_button.setDefault(False)
+        reset_button.clicked.connect(self.solicitar_redefinicao)
+
+        card_layout.addWidget(reset_button)
 
         # Enter para entrar
         self.password.returnPressed.connect(self.login)
@@ -166,24 +250,108 @@ class LoginPage(QWidget):
         root.addWidget(card)
 
     # =========================================================
+    # REDEFINIÇÃO DE SENHA (1º ACESSO OU AUTORIZADA PELO ADMIN)
+    # =========================================================
+
+    def _executar_fluxo_redefinicao(self, email):
+        if self._em_redefinicao:
+            return None
+        self._em_redefinicao = True
+        try:
+            dialog = RedefinirSenhaDialog(self, email)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return None
+            self.password.clear()
+            self.password.setFocus()
+            QMessageBox.information(
+                self,
+                "Senha redefinida",
+                "Sua nova senha foi cadastrada com sucesso! "
+                "Agora digite sua nova senha no campo 'Senha' e clique em Entrar.",
+            )
+            return dialog.senha_salva
+        finally:
+            self._em_redefinicao = False
+
+    def solicitar_redefinicao(self):
+        if self._em_redefinicao:
+            return
+        email = self.email.text().strip()
+        self.error.hide()
+        self.error.clear()
+
+        if not email:
+            self._show_error("Informe seu e-mail para redefinir a senha.")
+            return
+
+        try:
+            status = verificar_status_redefinicao(email)
+        except Exception as error:
+            self._show_error(str(error))
+            return
+
+        if not status.get("deve_redefinir_senha", False):
+            resposta = QMessageBox.question(
+                self,
+                "Solicitar redefinição à Administração",
+                "A redefinição direta de senha só é permitida na primeira tentativa de login.\n\n"
+                "Deseja enviar uma solicitação para que a Administração autorize a "
+                "redefinição da sua senha?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if resposta == QMessageBox.StandardButton.Yes:
+                try:
+                    solicitar_redefinicao_senha(email)
+                    QMessageBox.information(
+                        self,
+                        "Solicitação enviada",
+                        "Sua solicitação foi enviada para a Administração!\n"
+                        "Assim que um administrador autorizar, você poderá redefinir sua senha aqui no login.",
+                    )
+                except Exception as error:
+                    self._show_error(str(error))
+            return
+
+        self._executar_fluxo_redefinicao(email)
+
+    # =========================================================
     # LOGIN
     # =========================================================
 
     def login(self):
+        if self._em_redefinicao:
+            return
         email = self.email.text().strip()
         password = self.password.text()
 
         self.error.hide()
         self.error.clear()
 
-        if not email or not password:
-            self._show_error(
-                "Informe seu e-mail e sua senha."
-            )
+        if not email:
+            self._show_error("Informe seu e-mail.")
+            return
+
+        try:
+            status = verificar_status_redefinicao(email)
+            if status.get("deve_redefinir_senha", False):
+                self._executar_fluxo_redefinicao(email)
+                return
+        except Exception as error:
+            self._show_error(str(error))
+            return
+
+        if not password:
+            self._show_error("Informe seu e-mail e sua senha.")
             return
 
         if MOCK_MODE:
-            self.on_success(obter_funcionario_mock(email))
+            try:
+                funcionario = autenticar_funcionario_mock(email, password)
+            except Exception as error:
+                self._show_error(str(error))
+                return
+            self.on_success(funcionario)
             return
 
         try:
@@ -201,7 +369,7 @@ class LoginPage(QWidget):
         try:
             profile_response = (
                 supabase.table("usuarios_ong")
-                .select("id, nome, cargo, role")
+                .select("id, nome, cargo, role, ativo, deve_redefinir_senha")
                 .eq("id", str(result.user.id))
                 .execute()
             )
@@ -222,6 +390,16 @@ class LoginPage(QWidget):
                 return
 
             profile = profile_data[0]
+            if profile.get("ativo") is False:
+                self._show_error(
+                    "Sua conta está desativada. Entre em contato com a Administração da ONG."
+                )
+                try:
+                    supabase.auth.sign_out()
+                except Exception:
+                    pass
+                return
+
             role = str(profile.get("role") or "").strip().lower()
             nome = profile.get("nome") or (
                 result.user.email.split("@", 1)[0] if result.user.email else "Funcionário"
@@ -235,6 +413,8 @@ class LoginPage(QWidget):
                     "nome": nome,
                     "cargo": cargo,
                     "role": role,
+                    "ativo": profile.get("ativo", True),
+                    "deve_redefinir_senha": bool(profile.get("deve_redefinir_senha", False)),
                 }
             )
             return
@@ -260,4 +440,4 @@ class LoginPage(QWidget):
         self.error.show()
 
         self.password.clear()
-        self.password.setFocus()
+        self.password.setFocus()

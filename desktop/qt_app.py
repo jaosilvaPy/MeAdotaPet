@@ -23,6 +23,7 @@ from screens.adotantes import AdotantesPage
 from screens.admin import AdminPage
 from screens.login import LoginPage
 from screens.animais import AnimaisPage
+from services.funcionarios_service import solicitar_redefinicao_senha
 from services.supabase_client import MOCK_MODE, supabase
 
 COLORS = {
@@ -633,257 +634,88 @@ class GlobalHeader(QFrame):
         dialog.accept()
 
     # =====================================================
-    # TROCAR SENHA
+    # TROCAR SENHA (SOLICITAÇÃO À ADMINISTRAÇÃO)
     # =====================================================
 
     def _change_password(self):
-
-        dialog = QDialog(self)
-
-        dialog.setWindowTitle(
-            "Trocar senha"
-        )
-
-        dialog.setFixedWidth(
-            430
-        )
-
+        dialog = QDialog(self.window())
+        dialog.setWindowTitle("Solicitar troca de senha")
+        dialog.setFixedWidth(440)
         dialog.setStyleSheet(
             """
             QDialog {
                 background: #FFFFFF;
                 color: #172033;
             }
-
             QLabel {
                 color: #172033;
                 background: transparent;
-            }
-
-            QLineEdit {
-                background: #FFFFFF;
-                color: #172033;
-                border: 1px solid #E5E9F0;
-                border-radius: 7px;
-                padding: 9px;
             }
             """
         )
 
         layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
 
-        layout.setContentsMargins(
-            24,
-            24,
-            24,
-            24,
+        title = QLabel("Solicitar redefinição de senha")
+        title.setStyleSheet("color: #172033; font-size: 18px; font-weight: 800;")
+        layout.addWidget(title)
+
+        msg = QLabel(
+            "A redefinição direta de senha só ocorre no primeiro acesso.\n\n"
+            "Deseja confirmar o envio de uma solicitação para a Administração? "
+            "Assim que o Administrador autorizar no painel, você poderá definir "
+            "sua nova senha no próximo login."
         )
-
-        layout.setSpacing(12)
-
-        title = QLabel(
-            "Trocar senha"
-        )
-
-        title.setStyleSheet(
-            """
-            color: #172033;
-            font-size: 22px;
-            font-weight: 800;
-            """
-        )
-
-        layout.addWidget(
-            title
-        )
-
-        subtitle = QLabel(
-            "Digite sua senha atual e escolha uma nova senha."
-        )
-
-        subtitle.setWordWrap(
-            True
-        )
-
-        subtitle.setStyleSheet(
-            """
-            color: #64748B;
-            font-size: 12px;
-            """
-        )
-
-        layout.addWidget(
-            subtitle
-        )
-
-        # -------------------------------------------------
-        # SENHA ATUAL
-        # -------------------------------------------------
-
-        layout.addWidget(
-            QLabel("Senha atual")
-        )
-
-        current_password = QLineEdit()
-
-        current_password.setEchoMode(
-            QLineEdit.EchoMode.Password
-        )
-
-        layout.addWidget(
-            current_password
-        )
-
-        # -------------------------------------------------
-        # NOVA SENHA
-        # -------------------------------------------------
-
-        layout.addWidget(
-            QLabel("Nova senha")
-        )
-
-        new_password = QLineEdit()
-
-        new_password.setEchoMode(
-            QLineEdit.EchoMode.Password
-        )
-
-        layout.addWidget(
-            new_password
-        )
-
-        # -------------------------------------------------
-        # CONFIRMAR
-        # -------------------------------------------------
-
-        layout.addWidget(
-            QLabel("Confirmar nova senha")
-        )
-
-        confirm_password = QLineEdit()
-
-        confirm_password.setEchoMode(
-            QLineEdit.EchoMode.Password
-        )
-
-        layout.addWidget(
-            confirm_password
-        )
-
-        # -------------------------------------------------
-        # BOTÕES
-        # -------------------------------------------------
+        msg.setWordWrap(True)
+        msg.setStyleSheet("color: #334155; font-size: 13px; line-height: 1.4;")
+        layout.addWidget(msg)
 
         buttons = QHBoxLayout()
-
         buttons.addStretch()
 
-        cancel = QPushButton(
-            "Cancelar"
+        cancel = QPushButton("Cancelar")
+        cancel.setStyleSheet(
+            "QPushButton { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; "
+            "border-radius: 7px; padding: 9px 16px; font-weight: 700; }"
+            "QPushButton:hover { background: #E2E8F0; }"
         )
+        cancel.clicked.connect(dialog.reject)
 
-        cancel.setObjectName(
-            "secondaryButton"
+        confirm = QPushButton("Confirmar solicitação")
+        confirm.setStyleSheet(
+            "QPushButton { background: #4263EB; color: #FFFFFF; border: none; "
+            "border-radius: 7px; padding: 9px 16px; font-weight: 700; }"
+            "QPushButton:hover { background: #3154D6; }"
         )
+        confirm.clicked.connect(dialog.accept)
 
-        cancel.clicked.connect(
-            dialog.reject
-        )
+        buttons.addWidget(cancel)
+        buttons.addWidget(confirm)
+        layout.addLayout(buttons)
 
-        save = QPushButton(
-            "Alterar senha"
-        )
-
-        save.setObjectName(
-            "primaryButton"
-        )
-
-        save.clicked.connect(
-            lambda: self._save_password(
-                dialog,
-                current_password,
-                new_password,
-                confirm_password,
-            )
-        )
-
-        buttons.addWidget(
-            cancel
-        )
-
-        buttons.addWidget(
-            save
-        )
-
-        layout.addLayout(
-            buttons
-        )
-
-        dialog.exec()
-
-    # =====================================================
-    # SALVAR NOVA SENHA
-    # =====================================================
-
-    @staticmethod
-    def _save_password(
-        dialog,
-        current_password,
-        new_password,
-        confirm_password,
-    ):
-
-        current = current_password.text()
-        new = new_password.text()
-        confirm = confirm_password.text()
-
-        if not current:
-
-            QMessageBox.warning(
-                dialog,
-                "Trocar senha",
-                "Informe sua senha atual.",
-            )
-
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
-        if not new:
-
-            QMessageBox.warning(
-                dialog,
-                "Trocar senha",
-                "Informe a nova senha.",
+        try:
+            solicitar_redefinicao_senha(self.email_usuario)
+            self.usuario["solicitou_redefinicao_senha"] = True
+            aviso = QMessageBox(self.window())
+            aviso.setIcon(QMessageBox.Icon.Information)
+            aviso.setWindowTitle("Solicitação enviada")
+            aviso.setText(
+                "Sua solicitação de troca de senha foi registrada com sucesso!\n\n"
+                "Ela já aparece para a Administração autorizar. Após a liberação, "
+                "você redefinirá a senha no próximo login."
             )
-
-            return
-
-        if len(new) < 6:
-
-            QMessageBox.warning(
-                dialog,
-                "Trocar senha",
-                "A nova senha deve ter pelo menos 6 caracteres.",
-            )
-
-            return
-
-        if new != confirm:
-
-            QMessageBox.warning(
-                dialog,
-                "Trocar senha",
-                "A confirmação da nova senha não confere.",
-            )
-
-            return
-
-        QMessageBox.information(
-            dialog,
-            "Senha alterada",
-            "Sua senha foi alterada com sucesso.",
-        )
-
-        dialog.accept()
+            aviso.exec()
+        except Exception as error:
+            erro = QMessageBox(self.window())
+            erro.setIcon(QMessageBox.Icon.Critical)
+            erro.setWindowTitle("Erro ao solicitar troca de senha")
+            erro.setText(str(error))
+            erro.exec()
 
 
 class MainWindow(QMainWindow):
@@ -1026,6 +858,8 @@ class MainWindow(QMainWindow):
             )
             if not is_admin:
                 return
+            if "admin" in self.pages:
+                self.pages["admin"].carregar_funcionarios()
 
         if page in self.pages:
 
@@ -1082,9 +916,20 @@ font-size: 13px;
 QMainWindow {{
 background: {COLORS['background']};
 }}
+QDialog,
+QMessageBox {{
+background: #FFFFFF;
+color: #172033;
+}}
+QDialog QLabel,
+QMessageBox QLabel {{
+background: transparent;
+color: #172033;
+}}
 QLineEdit,
 QComboBox {{
 background: white;
+color: #172033;
 border: 1px solid {COLORS['border']};
 border-radius: 7px;
 padding: 9px;
@@ -1115,7 +960,7 @@ background: #1E5AA0;
 min-height: 64px;
 }}
 #globalHeaderTitle,
-#globalHeader QLabel {{
+#globalHeader > QLabel {{
 background: transparent;
 color: white;
 }}

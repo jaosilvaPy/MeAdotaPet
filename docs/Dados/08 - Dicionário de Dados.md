@@ -1,4 +1,4 @@
-﻿# Dicionário e Modelo de Dados (Supabase)
+# Dicionário e Modelo de Dados (Supabase)
 
 Visão estrutural atualizada de como as informações serão armazenadas no banco de dados, baseada nas necessidades reais do Dashboard de Triagem e análise via IA que temos atualmente.
 
@@ -47,4 +47,7 @@ Tabela vinculada ao Supabase Auth para controle de acesso (RBAC).
 * nome: Text
 * cargo: Text
 * role: Text (ex: admin, atendente, voluntario - Usado nas políticas RLS)
+* ativo: Boolean (Default: true - Permite desativar o funcionário sem excluí-lo do histórico)
+* deve_redefinir_senha: Boolean (Default: true - Permite que o próprio usuário redefina a senha no primeiro login ou quando autorizado por um administrador)
+* solicitou_redefinicao_senha: Boolean (Default: false - Indica na tela de Administração que o usuário solicitou autorização para trocar a senha)
 * created_at: Timestamp
