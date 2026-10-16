@@ -23,7 +23,10 @@ from screens.adotantes import AdotantesPage
 from screens.admin import AdminPage
 from screens.login import LoginPage
 from screens.animais import AnimaisPage
-from services.funcionarios_service import solicitar_redefinicao_senha
+from services.funcionarios_service import (
+    atualizar_proprio_perfil,
+    solicitar_redefinicao_senha,
+)
 from services.supabase_client import MOCK_MODE, supabase
 
 COLORS = {
@@ -606,18 +609,35 @@ class GlobalHeader(QFrame):
         name = name_input.text().strip()
         email = email_input.text().strip()
 
-        if not name:
+        if not name or not email or "@" not in email:
 
             QMessageBox.warning(
                 dialog,
                 "Perfil",
-                "Informe o nome.",
+                "Informe um nome e um e-mail válidos.",
             )
 
             return
 
+        try:
+            atualizar_proprio_perfil(
+                name,
+                email,
+                self.usuario.get("id") if isinstance(self.usuario, dict) else None,
+            )
+        except Exception as error:
+            QMessageBox.critical(
+                dialog,
+                "Erro ao atualizar perfil",
+                str(error),
+            )
+            return
+
         self.nome_usuario = name
         self.email_usuario = email
+        if isinstance(self.usuario, dict):
+            self.usuario["nome"] = name
+            self.usuario["email"] = email
 
         self.avatar_button.setText(
             self._get_initials(

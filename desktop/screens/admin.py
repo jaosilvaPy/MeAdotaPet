@@ -311,7 +311,9 @@ class AdminPage(QWidget):
             for funcionario in ativos
         )
         total_solicitacoes = sum(
-            bool(funcionario.get("solicitou_redefinicao_senha", False))
+            bool(funcionario.get("ativo", True))
+            and bool(funcionario.get("solicitou_redefinicao_senha", False))
+            and not bool(funcionario.get("deve_redefinir_senha", False))
             for funcionario in self.funcionarios
         )
         self.metric_total_value.setText(str(len(ativos)))
@@ -393,7 +395,7 @@ class AdminPage(QWidget):
         solicitou = bool(funcionario.get("solicitou_redefinicao_senha", False))
 
         card = QFrame()
-        if solicitou:
+        if solicitou and not deve_redefinir and ativo:
             card.setStyleSheet(
                 "QFrame#empCard { background: #FFFBEB; border: 2px solid #F59E0B; border-radius: 12px; }"
             )

@@ -252,6 +252,45 @@ def autorizar_redefinicao_senha(funcionario_id):
         raise
 
 
+def atualizar_proprio_perfil(nome, email, usuario_id=None):
+    """Atualiza o nome e o e-mail do próprio funcionário logado."""
+    try:
+        nome_limpo = (nome or "").strip()
+        email_limpo = (email or "").strip()
+        if not nome_limpo or not email_limpo or "@" not in email_limpo:
+            raise ValueError("Informe um nome e um e-mail válidos.")
+
+        if MOCK_MODE:
+            email_normalizado = email_limpo.casefold()
+            for existente in _mock_funcionarios:
+                if (
+                    existente.get("email", "").strip().casefold() == email_normalizado
+                    and existente["id"] != usuario_id
+                ):
+                    raise ValueError("Já existe um funcionário cadastrado com este e-mail.")
+
+            for funcionario in _mock_funcionarios:
+                if funcionario["id"] == usuario_id:
+                    funcionario["nome"] = nome_limpo
+                    funcionario["email"] = email_limpo
+                    return {
+                        "id": funcionario["id"],
+                        "nome": nome_limpo,
+                        "email": email_limpo,
+                    }
+            return {"id": usuario_id, "nome": nome_limpo, "email": email_limpo}
+
+        return _invocar_admin(
+            "update_self",
+            {"nome": nome_limpo, "email": email_limpo},
+        )
+    except (ValueError, RuntimeError):
+        raise
+    except Exception as error:
+        logging.error("Erro ao atualizar próprio perfil: %s", error)
+        raise RuntimeError("Não foi possível atualizar as informações do seu perfil.") from error
+
+
 def alterar_status_funcionario(funcionario_id, ativo):
     """Ativa ou desativa um funcionário sem apagá-lo dos registros."""
     try:
@@ -270,6 +309,8 @@ def alterar_status_funcionario(funcionario_id, ativo):
                                 "O sistema precisa manter ao menos um administrador ativo."
                             )
                     funcionario["ativo"] = novo_status
+                    if not novo_status:
+                        funcionario["solicitou_redefinicao_senha"] = False
                     return
             raise ValueError("Funcionário não encontrado.")
 
@@ -295,21 +336,46 @@ def remover_funcionario(funcionario_id):
 
 
 def _invocar_admin(action, payload=None):
+    import json
+
     try:
         result = supabase.functions.invoke(
             "admin-funcionarios",
-            {"body": {"action": action, **(payload or {})}},
+            {
+                "body": {"action": action, **(payload or {})},
+                "responseType": "json",
+            },
         )
     except Exception as error:
         logging.error("Falha na invocação da Edge Function admin-funcionarios (%s): %s", action, error)
+        mensagem = getattr(error, "message", None) or str(error).strip()
+        if (
+            mensagem
+            and not mensagem.startswith("An error occurred while requesting your edge function")
+            and "Connection" not in mensagem
+        ):
+            raise RuntimeError(mensagem) from error
         raise RuntimeError(
             "Não foi possível concluir a operação administrativa. "
             "Verifique a conexão e a configuração da função segura."
         ) from error
 
-    if isinstance(result.data, dict) and result.data.get("error"):
-        raise RuntimeError(result.data["error"])
-    if isinstance(result.data, dict) and "data" in result.data:
-        return result.data["data"]
-    return result.data
+    dados = getattr(result, "data", result)
+    if isinstance(dados, (bytes, bytearray)):
+        try:
+            dados = json.loads(dados.decode("utf-8"))
+        except Exception:
+            pass
+    elif isinstance(dados, str):
+        try:
+            dados = json.loads(dados)
+        except Exception:
+            pass
+
+    if isinstance(dados, dict) and dados.get("error"):
+        raise RuntimeError(dados["error"])
+    if isinstance(dados, dict) and "data" in dados:
+        return dados["data"]
+    return dados
+
 

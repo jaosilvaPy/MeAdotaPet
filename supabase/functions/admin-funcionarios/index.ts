@@ -152,6 +152,35 @@ Deno.serve(async (request) => {
     if (caller?.ativo === false) {
       return response(403, { error: "Sua conta está desativada." });
     }
+
+    if (body.action === "update_self") {
+      const { nome, email } = body;
+      if (!nome?.trim() || !email?.trim() || !String(email).includes("@")) {
+        return response(400, { error: "Informe um nome e um e-mail válidos." });
+      }
+      const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(
+        authData.user.id,
+        {
+          email: email.trim(),
+          email_confirm: true,
+          user_metadata: { nome: nome.trim() },
+        },
+      );
+      if (authUpdateError) {
+        return response(400, { error: authUpdateError.message });
+      }
+      const { error: profileError } = await adminClient
+        .from("usuarios_ong")
+        .update({ nome: nome.trim() })
+        .eq("id", authData.user.id);
+      if (profileError) {
+        throw new Error("Não foi possível atualizar seu perfil na tabela usuarios_ong.");
+      }
+      return response(200, {
+        data: { id: authData.user.id, nome: nome.trim(), email: email.trim() },
+      });
+    }
+
     if (caller?.role !== "admin") {
       return response(403, { error: "Apenas administradores podem gerenciar a equipe." });
     }
@@ -299,9 +328,13 @@ Deno.serve(async (request) => {
           return response(409, { error: "O sistema precisa manter ao menos um administrador ativo." });
         }
       }
+      const updateFields: Record<string, unknown> = { ativo: novoAtivo };
+      if (!novoAtivo) {
+        updateFields.solicitou_redefinicao_senha = false;
+      }
       const { error } = await adminClient
         .from("usuarios_ong")
-        .update({ ativo: novoAtivo })
+        .update(updateFields)
         .eq("id", id);
       if (error) throw new Error("Não foi possível alterar o status do funcionário.");
       return response(200, { data: { id, ativo: novoAtivo } });
