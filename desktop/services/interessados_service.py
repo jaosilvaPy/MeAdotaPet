@@ -26,13 +26,27 @@ def listar_interessados():
 
 
 def atualizar_status_interessado(interessado_id, status):
+    if status not in {"em_analise", "aprovado", "recusado"}:
+        raise ValueError("Status de processo inválido.")
+    if not interessado_id:
+        raise ValueError("O cadastro não possui identificador para atualização.")
+
     if MOCK_MODE:
         for item in _mock_db:
             if item["id"] == interessado_id:
                 item["status"] = status
                 return
-        raise ValueError("Interessado nao encontrado.")
-    supabase.table("interessados").update({"status": status}).eq("id", interessado_id).execute()
+        raise ValueError("Adotante não encontrado.")
+
+    result = (
+        supabase.table("interessados")
+        .update({"status": status})
+        .eq("id", interessado_id)
+        .select("id")
+        .execute()
+    )
+    if not result.data:
+        raise ValueError("Adotante não encontrado para atualizar.")
 
 
 def atualizar_status_triagem(interessado_id,status_triagem):

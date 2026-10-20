@@ -100,8 +100,8 @@ class DashboardHome(QWidget):
                 ),
                 "+14%",
                 "♙",
-                "#DCE8FF",
-                "#174EA6",
+                "#E3EFEA",
+                "#2F5D50",
             ),
             (
                 "Em analise de IA",
@@ -111,8 +111,8 @@ class DashboardHome(QWidget):
                 ),
                 "Tempo real",
                 "✧",
-                "#D5E3FF",
-                "#174EA6",
+                "#E3EFEA",
+                "#2F5D50",
             ),
             (
                 "Aguardando entrevista",
@@ -122,8 +122,8 @@ class DashboardHome(QWidget):
                 ),
                 "3 hoje",
                 "▣",
-                "#E2E7FF",
-                "#315FEA",
+                "#E3EFEA",
+                "#2F5D50",
             ),
             (
                 "Aprovacoes no mes",
@@ -131,8 +131,8 @@ class DashboardHome(QWidget):
                     i.get("nivel_risco_ia_score", 50)) == "Aprovado" for i in self.data),
                 "meta 12",
                 "✓",
-                "#89F5E7",
-                "#00665C",
+                "#F6E5DF",
+                "#8C3F27",
             ),
         ]
 
@@ -164,6 +164,7 @@ class DashboardHome(QWidget):
             card_layout.addLayout(top)
 
             value_label = QLabel(str(value))
+            value_label.setObjectName("value")
             value_label.setStyleSheet(
                 f"color: {color}; "
                 "font-size: 24px; "
@@ -291,8 +292,8 @@ class DashboardHome(QWidget):
             """
             QFrame {
                 background: #FFFFFF;
-                border: 1px solid #E2E8F0;
-                border-radius: 12px;
+                border: 1px solid #E6E2D8;
+                border-radius: 14px;
             }
             """
         )
@@ -312,8 +313,8 @@ class DashboardHome(QWidget):
         avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         avatar.setStyleSheet(
             """
-            color: #174EA6;
-            background: #DCE8FF;
+            color: #2F5D50;
+            background: #E3EFEA;
             border-radius: 20px;
             font-size: 18px;
             font-weight: bold;
@@ -325,11 +326,11 @@ class DashboardHome(QWidget):
         nome_box.setSpacing(0)
         lbl_nome = QLabel(nome)
         lbl_nome.setStyleSheet(
-            "color: #111827; font-size: 16px; font-weight: 800; border: none;")
+            "color: #1F2924; font-size: 16px; font-weight: 800; border: none;")
 
         lbl_email = QLabel(str(item.get("email", "E-mail não informado")))
         lbl_email.setStyleSheet(
-            "color: #6B7280; font-size: 12px; border: none;")
+            "color: #6E7B73; font-size: 12px; border: none;")
 
         nome_box.addWidget(lbl_nome)
         nome_box.addWidget(lbl_email)
@@ -401,7 +402,7 @@ class DashboardHome(QWidget):
         # ---------------------------------------------
         lbl_animal_title = QLabel("Animal de Interesse:")
         lbl_animal_title.setStyleSheet(
-            "color: #374151; font-size: 12px; border: none;")
+            "color: #4A5750; font-size: 12px; border: none;")
         card_layout.addWidget(lbl_animal_title)
 
         animal_row = QHBoxLayout()
@@ -414,10 +415,10 @@ class DashboardHome(QWidget):
         lbl_pet_name = QLabel(
             str(item.get("animal_interesse", "Não informado")))
         lbl_pet_name.setStyleSheet(
-            "color: #111827; font-weight: bold; font-size: 13px; border: none;")
+            "color: #1F2924; font-weight: bold; font-size: 13px; border: none;")
         lbl_pet_detalhe = QLabel(str(item.get("animal_detalhes", "-")))
         lbl_pet_detalhe.setStyleSheet(
-            "color: #6B7280; font-size: 11px; border: none;")
+            "color: #6E7B73; font-size: 11px; border: none;")
 
         animal_info.addWidget(lbl_pet_name)
         animal_info.addWidget(lbl_pet_detalhe)
@@ -443,7 +444,7 @@ class DashboardHome(QWidget):
 
         lbl_triagem_title = QLabel("Status Triagem:")
         lbl_triagem_title.setStyleSheet(
-            "color: #6B7280; font-size: 12px; border: none;")
+            "color: #6E7B73; font-size: 12px; border: none;")
 
         status_triagem = str(
             item.get("status_triagem", "pendente")).replace("_", " ").title()
@@ -451,8 +452,8 @@ class DashboardHome(QWidget):
         # Componente QLabel nativo garantindo que o CSS aplique margens e bordas perfeitamente
         lbl_triagem_badge.setStyleSheet(
             """
-            background: #DBEAFE; 
-            color: #1D4ED8; 
+            background: #E3EFEA;
+            color: #2F5D50;
             font-weight: 900; 
             font-size: 12px; 
             padding: 4px 10px; 
@@ -468,7 +469,7 @@ class DashboardHome(QWidget):
         lbl_protocolo = QLabel(
             f"Protocolo: #{item.get('protocolo', '000000')}")
         lbl_protocolo.setStyleSheet(
-            "color: #6B7280; font-size: 11px; border: none;")
+            "color: #6E7B73; font-size: 11px; border: none;")
 
         meta_box.addLayout(triagem_row)
         meta_box.addWidget(lbl_protocolo)
@@ -487,10 +488,10 @@ class DashboardHome(QWidget):
         footer.setSpacing(8)
         
         acoes = [
-            ("👁️", "#F3F4F6", "#374151", lambda checked=False, tgt=item: show_view_record_dialog(self, tgt)),
-            ("💬", "#DCFCE7", "#15803D", lambda checked=False, tgt=item: self._send_message(tgt)),
-            ("✏️", "#FEF3C7", "#D97706", lambda checked=False, tgt=item: self._edit_record(tgt)),
-            ("📅", "#FEE2E2", "#DC2626", lambda checked=False, tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
+            ("👁️", "#E3EFEA", "#2F5D50", lambda checked=False, tgt=item: show_view_record_dialog(self, tgt)),
+            ("💬", "#E3EFEA", "#2F5D50", lambda checked=False, tgt=item: self._send_message(tgt)),
+            ("✏️", "#F6E5DF", "#8C3F27", lambda checked=False, tgt=item: self._edit_record(tgt)),
+            ("📅", "#FBECE9", "#B83B2B", lambda checked=False, tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
         ]
         
         for icon, bg, color, callback in acoes:

@@ -20,20 +20,20 @@ def show_edit_record_dialog(parent, item, on_success_callback=None):
     dialog.setWindowTitle(f"Editar ficha - {item.get('nome', 'Adotante')}")
     dialog.setMinimumWidth(500)
     dialog.setModal(True)
-    dialog.setStyleSheet("QDialog { background: #F5F7FA; }")
+    dialog.setStyleSheet("QDialog { background: #FFFFFF; }")
 
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(24, 24, 24, 24)
     layout.setSpacing(16)
 
     title = QLabel("Editar ficha do adotante")
-    title.setStyleSheet("font-size: 20px; font-weight: 800; color: #172033;")
+    title.setStyleSheet("font-size: 20px; font-weight: 800; color: #1F2924;")
     layout.addWidget(title)
 
     subtitle = QLabel(
         "Atualize os dados de contato, interesse e andamento da triagem."
     )
-    subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
+    subtitle.setStyleSheet("color: #6E7B73; font-size: 12px;")
     layout.addWidget(subtitle)
 
     form = QFormLayout()
@@ -136,7 +136,7 @@ def show_view_record_dialog(parent, item):
     janela.setWindowTitle(f"Análise de Risco IA - {item.get('nome', 'Adotante')}")
     janela.resize(900, 720)
     janela.setModal(True)
-    janela.setStyleSheet("QDialog { background: #F5F7FA; }")
+    janela.setStyleSheet("QDialog { background: #FFFFFF; }")
 
     layout = QVBoxLayout(janela)
     layout.setContentsMargins(24, 24, 24, 24)
@@ -148,10 +148,10 @@ def show_view_record_dialog(parent, item):
         """
         QTextBrowser {
             background: #FFFFFF;
-            border: 1px solid #E5E9F0;
+            border: 1px solid #E6E2D8;
             border-radius: 10px;
             padding: 24px;
-            color: #172033;
+            color: #1F2924;
         }
         """
     )
@@ -166,27 +166,27 @@ def show_view_record_dialog(parent, item):
     })
 
     if score <= 30:
-        cor_score = "#BA1A1A"
+        cor_score = "#B83B2B"
     elif score <= 70:
-        cor_score = "#8A5A00"
+        cor_score = "#8C3F27"
     else:
-        cor_score = "#00665C"
+        cor_score = "#2F5D50"
 
     html = []
     html.append(
         """
         <style>
             body { font-family: 'Segoe UI', Arial, sans-serif; }
-            .titulo { color: #1E5AA0; font-size: 22px; font-weight: bold; margin-bottom: 5px; }
-            .subtitulo { color: #64748B; font-size: 14px; margin-bottom: 20px; }
-            .card-score { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 16px; margin-bottom: 20px; text-align: center;}
+            .titulo { color: #2F5D50; font-size: 22px; font-weight: bold; margin-bottom: 5px; }
+            .subtitulo { color: #6E7B73; font-size: 14px; margin-bottom: 20px; }
+            .card-score { background: #FCFBF8; border: 1px solid #E6E2D8; border-radius: 10px; padding: 16px; margin-bottom: 20px; text-align: center;}
             .score-text { font-size: 28px; font-weight: 900; }
-            .secao-titulo { color: #172033; font-size: 16px; font-weight: bold; margin-top: 25px; margin-bottom: 10px; border-bottom: 1px solid #E5E9F0; padding-bottom: 5px;}
-            .texto-resumo { color: #475569; font-size: 14px; line-height: 1.6; }
+            .secao-titulo { color: #1F2924; font-size: 16px; font-weight: bold; margin-top: 25px; margin-bottom: 10px; border-bottom: 1px solid #E6E2D8; padding-bottom: 5px;}
+            .texto-resumo { color: #4A5750; font-size: 14px; line-height: 1.6; }
             ul { margin-top: 5px; padding-left: 20px; }
             li { margin-bottom: 8px; font-size: 14px; line-height: 1.5; }
-            .positivo li { color: #00665C; }
-            .negativo li { color: #BA1A1A; }
+            .positivo li { color: #2F5D50; }
+            .negativo li { color: #B83B2B; }
         </style>
         """
     )
@@ -196,7 +196,7 @@ def show_view_record_dialog(parent, item):
 
     html.append(
         f"<div class='card-score'>"
-        f"  <div style='color: #64748B; font-size: 13px; font-weight: bold; text-transform: uppercase;'>Nível de Risco Identificado</div>"
+        f"  <div style='color: #6E7B73; font-size: 13px; font-weight: bold; text-transform: uppercase;'>Nível de Risco Identificado</div>"
         f"  <div class='score-text' style='color: {cor_score};'>{score}/100 - Risco {nivel}</div>"
         f"</div>"
     )
@@ -204,13 +204,13 @@ def show_view_record_dialog(parent, item):
     html.append("<div class='secao-titulo'>📋 Resumo da Avaliação</div>")
     html.append(f"<div class='texto-resumo'>{analise_ia.get('resumo', '')}</div>")
 
-    html.append("<div class='secao-titulo' style='color: #00665C;'>✔️ Pontos Positivos (Prós)</div>")
+    html.append("<div class='secao-titulo' style='color: #2F5D50;'>✔️ Pontos Positivos (Prós)</div>")
     html.append("<ul class='positivo'>")
     for ponto in analise_ia.get("pontos_positivos", []):
         html.append(f"<li>{ponto}</li>")
     html.append("</ul>")
 
-    html.append("<div class='secao-titulo' style='color: #BA1A1A;'>⚠️ Pontos de Atenção (Riscos)</div>")
+    html.append("<div class='secao-titulo' style='color: #B83B2B;'>⚠️ Pontos de Atenção (Riscos)</div>")
     html.append("<ul class='negativo'>")
     for ponto in analise_ia.get("pontos_negativos", []):
         html.append(f"<li>{ponto}</li>")
@@ -248,11 +248,11 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
 
     # Cabeçalho
     title = QLabel(f"Agendar entrevista com {item.get('nome')}")
-    title.setStyleSheet("font-size: 18px; font-weight: 800; color: #172033;")
+    title.setStyleSheet("font-size: 18px; font-weight: 800; color: #1F2924;")
     layout.addWidget(title)
 
     subtitle = QLabel("Selecione a data e o horário para notificar o adotante.")
-    subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
+    subtitle.setStyleSheet("color: #6E7B73; font-size: 12px;")
     layout.addWidget(subtitle)
 
     # =================================================
@@ -264,47 +264,47 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
 
     calendar.setStyleSheet("""
         QCalendarWidget QWidget {
-            alternate-background-color: #F8FAFC;
+            alternate-background-color: #FCFBF8;
         }
         QCalendarWidget QAbstractItemView:enabled {
             background-color: #FFFFFF;
-            color: #172033;
+            color: #1F2924;
             font-size: 14px;
         }
         /* A REGRA DE OURO: Força a célula selecionada a mudar de cor */
         QCalendarWidget QAbstractItemView::item:selected {
-            background-color: #E2E8F0;
-            color: #174EA6;
+            background-color: #E3EFEA;
+            color: #2F5D50;
             font-weight: bold;
         }
         QCalendarWidget QAbstractItemView:disabled {
-            color: #CBD5E1;
+            color: #B8D1C8;
         }
         QCalendarWidget QWidget#qt_calendar_navigationbar {
-            background-color: #F1F5F9;
-            border-bottom: 1px solid #E2E8F0;
+            background-color: #EFECE5;
+            border-bottom: 1px solid #E6E2D8;
             padding: 4px;
         }
         QCalendarWidget QToolButton {
-            color: #1E293B;
+            color: #1F2924;
             font-weight: bold;
             background: transparent;
             border: none;
         }
         QCalendarWidget QToolButton:hover {
-            background-color: #E2E8F0;
+            background-color: #E3EFEA;
             border-radius: 4px;
         }
     """)
 
     # Configura as cores dos dias
     header_format = QTextCharFormat()
-    header_format.setForeground(QColor("#64748B"))
+    header_format.setForeground(QColor("#6E7B73"))
     header_format.setFontWeight(QFont.Bold)
     calendar.setHeaderTextFormat(header_format)
 
     normal_format = QTextCharFormat()
-    normal_format.setForeground(QColor("#172033"))
+    normal_format.setForeground(QColor("#1F2924"))
     weekend_format = QTextCharFormat()
     weekend_format.setForeground(QColor("#DC2626"))
 
@@ -320,7 +320,7 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
     # =================================================
     time_layout = QHBoxLayout()
     time_label = QLabel("Horário da Entrevista:")
-    time_label.setStyleSheet("font-weight: bold; color: #172033;")
+    time_label.setStyleSheet("font-weight: bold; color: #1F2924;")
 
     time_edit = QTimeEdit()
     time_edit.setTime(QTime(14, 0))
@@ -331,34 +331,34 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
     time_edit.setStyleSheet("""
         QTimeEdit {
             background: #FFFFFF;
-            color: #172033;
-            border: 1px solid #CBD5E1;
-            border-radius: 6px;
+            color: #1F2924;
+            border: 1px solid #E6E2D8;
+            border-radius: 10px;
             padding: 4px 12px;
             font-size: 15px;
             font-weight: bold;
         }
         QTimeEdit::up-button, QTimeEdit::down-button {
             width: 26px;
-            background: #F8FAFC;
-            border-left: 1px solid #CBD5E1;
+            background: #FCFBF8;
+            border-left: 1px solid #E6E2D8;
         }
         QTimeEdit::up-button:hover, QTimeEdit::down-button:hover {
-            background: #E2E8F0;
+            background: #EFECE5;
         }
         /* Setinha para cima */
         QTimeEdit::up-arrow {
             width: 0; height: 0;
             border-left: 5px solid transparent;
             border-right: 5px solid transparent;
-            border-bottom: 5px solid #475569; 
+            border-bottom: 5px solid #4A5750;
         }
         /* Setinha para baixo */
         QTimeEdit::down-arrow {
             width: 0; height: 0;
             border-left: 5px solid transparent;
             border-right: 5px solid transparent;
-            border-top: 5px solid #475569;
+            border-top: 5px solid #4A5750;
         }
     """)
 

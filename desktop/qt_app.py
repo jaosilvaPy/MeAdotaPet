@@ -1,34 +1,42 @@
+import logging
 import sys
-from PySide6.QtCore import QByteArray, QPoint, QSize, Qt
+from PySide6.QtCore import QByteArray, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QDialogButtonBox,
     QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
     QWidgetAction,
 )
+from app_resources import load_logo_pixmap
 from screens.formularios import FormulariosPage
 from screens.home import DashboardHome
 from screens.adotantes import AdotantesPage
 from screens.admin import AdminPage
 from screens.login import LoginPage
 from screens.animais import AnimaisPage
+from services.animais_service import listar_animais
 from services.funcionarios_service import (
     atualizar_proprio_perfil,
     solicitar_redefinicao_senha,
 )
+from services.interessados_service import listar_interessados
 from services.supabase_client import MOCK_MODE, supabase
 
 # Paleta orgânica e acolhedora: Verde Sálvia Profundo, Terracota Suave e Areia/Linho
@@ -153,20 +161,37 @@ class Sidebar(QFrame):
         brand_container.setObjectName("brandContainer")
         brand_layout = QVBoxLayout(brand_container)
         brand_layout.setContentsMargins(10, 0, 10, 18)
-        brand_layout.setSpacing(3)
+        brand_layout.setSpacing(0)
+
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_row.setSpacing(10)
+
+        logo = QLabel()
+        logo.setObjectName("organizationLogo")
+        logo.setFixedSize(42, 42)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setPixmap(load_logo_pixmap(QSize(42, 42)))
 
         logo_title = QLabel("Abrace")
         logo_title.setObjectName("sidebarLogo")
         logo_title_font = QFont("Segoe UI", 19, QFont.Weight.Bold)
         logo_title.setFont(logo_title_font)
 
-        logo_subtitle = QLabel("MeAdotaPet · Gestão da ONG")
+        logo_subtitle = QLabel("MEADOTAPET · Gestão da ONG")
         logo_subtitle.setObjectName("sidebarSubtitle")
         logo_sub_font = QFont("Segoe UI", 9, QFont.Weight.Medium)
         logo_subtitle.setFont(logo_sub_font)
 
-        brand_layout.addWidget(logo_title)
-        brand_layout.addWidget(logo_subtitle)
+        brand_text = QVBoxLayout()
+        brand_text.setContentsMargins(0, 0, 0, 0)
+        brand_text.setSpacing(2)
+        brand_text.addWidget(logo_title)
+        brand_text.addWidget(logo_subtitle)
+
+        brand_row.addWidget(logo)
+        brand_row.addLayout(brand_text, 1)
+        brand_layout.addLayout(brand_row)
         layout.addWidget(brand_container)
 
         entries = [
@@ -226,6 +251,8 @@ class Sidebar(QFrame):
 
 
 class GlobalHeader(QFrame):
+    search_requested = Signal(str)
+
     def __init__(self, usuario=None):
         super().__init__()
 
@@ -244,6 +271,19 @@ class GlobalHeader(QFrame):
         # TÍTULO E CONTEXTO DA SESSÃO
         # =====================================================
 
+        brand = QWidget()
+        brand.setObjectName("headerBrand")
+        brand_layout = QHBoxLayout(brand)
+        brand_layout.setContentsMargins(0, 0, 0, 0)
+        brand_layout.setSpacing(10)
+
+        logo = QLabel()
+        logo.setObjectName("organizationLogo")
+        logo.setFixedSize(36, 36)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setPixmap(load_logo_pixmap(QSize(36, 36)))
+        brand_layout.addWidget(logo)
+
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
@@ -258,26 +298,33 @@ class GlobalHeader(QFrame):
 
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
-        row.addLayout(title_col)
-
-        row.addStretch()
+        brand_layout.addLayout(title_col)
+        row.addWidget(brand)
 
         # =====================================================
         # BUSCA INTEGRADA COM ÍCONE SVG
         # =====================================================
 
-        search = QLineEdit()
-        search.setObjectName("globalHeaderSearch")
-        search.setPlaceholderText("Buscar adotante, pet ou protocolo...")
-        search.setClearButtonEnabled(True)
-        search.setFixedWidth(320)
-        search.setMinimumHeight(38)
-        search.addAction(
+        self.search_input = QLineEdit()
+        self.search_input.setObjectName("globalHeaderSearch")
+        self.search_input.setPlaceholderText("Buscar adotante, pet ou protocolo...")
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.setMinimumWidth(200)
+        self.search_input.setMaximumWidth(320)
+        self.search_input.setMinimumHeight(38)
+        self.search_input.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.search_input.addAction(
             make_svg_icon("search", COLORS["muted"], 16),
             QLineEdit.ActionPosition.LeadingPosition,
         )
+        self.search_input.returnPressed.connect(
+            lambda: self.search_requested.emit(self.search_input.text())
+        )
 
-        row.addWidget(search)
+        row.addWidget(self.search_input, 1)
 
         # =====================================================
         # IDENTIFICAÇÃO E AVATAR LIMPO
@@ -312,6 +359,7 @@ class GlobalHeader(QFrame):
         self.avatar_button.clicked.connect(self._open_profile_menu)
 
         row.addWidget(self.avatar_button)
+
 
     # =====================================================
     # DADOS DO USUÁRIO
@@ -650,6 +698,54 @@ class GlobalHeader(QFrame):
             erro.exec()
 
 
+class GlobalSearchDialog(QDialog):
+   def __init__(self, results, parent=None):
+       super().__init__(parent)
+       self.results = results
+       self.selected_result = None
+
+       self.setWindowTitle("Resultados da busca")
+       self.setMinimumWidth(520)
+
+       layout = QVBoxLayout(self)
+       layout.setSpacing(12)
+
+       description = QLabel("Selecione um registro para abrir:")
+       layout.addWidget(description)
+
+       self.results_list = QListWidget()
+       self.results_list.setSelectionMode(
+           QListWidget.SelectionMode.SingleSelection
+       )
+       for result in results:
+           QListWidgetItem(result["label"], self.results_list)
+       self.results_list.itemDoubleClicked.connect(self.accept)
+       layout.addWidget(self.results_list)
+
+       buttons = QDialogButtonBox(
+           QDialogButtonBox.StandardButton.Open
+           | QDialogButtonBox.StandardButton.Cancel
+       )
+       self.open_button = buttons.button(
+           QDialogButtonBox.StandardButton.Open
+       )
+       self.open_button.setText("Abrir")
+       self.open_button.setDefault(True)
+       self.open_button.clicked.connect(self.accept)
+       buttons.rejected.connect(self.reject)
+       layout.addWidget(buttons)
+
+       if results:
+           self.results_list.setCurrentRow(0)
+
+   def accept(self):
+       row = self.results_list.currentRow()
+       if row < 0:
+           return
+       self.selected_result = self.results[row]
+       super().accept()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -720,7 +816,9 @@ class MainWindow(QMainWindow):
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(0)
 
-        content_layout.addWidget(GlobalHeader(self.usuario))
+        header = GlobalHeader(self.usuario)
+        header.search_requested.connect(self._global_search)
+        content_layout.addWidget(header)
         content_layout.addWidget(self.stack, 1)
 
         layout.addWidget(content, 1)
@@ -729,6 +827,11 @@ class MainWindow(QMainWindow):
         self._navigate("inicio")
 
     def _navigate(self, page):
+        if page == "formularios" and page in self.pages:
+            self.pages[page].load_data()
+        elif page == "adotantes" and page in self.pages:
+            self.pages[page].load_data()
+
         if page == "admin":
             is_admin = (
                 isinstance(self.usuario, dict)
@@ -743,6 +846,85 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.pages[page])
             if self.sidebar is not None:
                 self.sidebar.set_active_page(page)
+
+    def _global_search(self, raw_query):
+        query = str(raw_query or "").strip().casefold()
+        if not query:
+            return
+
+        try:
+            interessados = listar_interessados() or []
+            animais = listar_animais() or []
+        except Exception:
+            logging.exception("Falha ao consultar registros na busca global.")
+            QMessageBox.critical(
+                self,
+                "Falha na busca",
+                "Não foi possível consultar os registros. "
+                "Verifique a conexão e tente novamente.",
+            )
+            return
+
+        results = []
+        for interessado in interessados:
+            nome = str(interessado.get("nome") or "")
+            email = str(interessado.get("email") or "")
+            if query in nome.casefold() or query in email.casefold():
+                results.append(
+                    {
+                        "page": "adotantes",
+                        "record": interessado,
+                        "label": f"Adotante · {nome or 'Sem nome'} · {email}",
+                    }
+                )
+
+            protocolo = str(interessado.get("protocolo") or "")
+            if protocolo and query in protocolo.casefold():
+                results.append(
+                    {
+                        "page": "formularios",
+                        "record": interessado,
+                        "label": (
+                            f"Formulário · Protocolo #{protocolo} · "
+                            f"{nome or 'Adotante sem nome'}"
+                        ),
+                    }
+                )
+
+        for animal in animais:
+            nome = str(animal.get("nome") or "")
+            if nome and query in nome.casefold():
+                results.append(
+                    {
+                        "page": "animais",
+                        "record": animal,
+                        "label": f"Animal · {nome}",
+                    }
+                )
+
+        if not results:
+            QMessageBox.information(
+                self,
+                "Busca global",
+                "Nenhum registro foi encontrado para esta busca.",
+            )
+            return
+
+        dialog = GlobalSearchDialog(results, self)
+        if (
+            dialog.exec() != QDialog.DialogCode.Accepted
+            or dialog.selected_result is None
+        ):
+            return
+
+        result = dialog.selected_result
+        self._navigate(result["page"])
+        if result["page"] == "adotantes":
+            self.pages["adotantes"]._view_adopter(result["record"])
+        elif result["page"] == "formularios":
+            self.pages["formularios"]._view_form(result["record"])
+        else:
+            self.pages["animais"]._abrir_detalhes(result["record"])
 
     def _logout(self):
         if not MOCK_MODE:
@@ -805,6 +987,26 @@ QDialog QLabel, QMessageBox QLabel {{
 #dialogSubtitle, #dialogBodyText {{
     color: {COLORS['text_secondary']};
     font-size: 13px;
+}}
+
+#dialogSectionTitle {{
+    background: transparent;
+    color: {COLORS['primary']};
+    font-size: 15px;
+    font-weight: 700;
+}}
+
+#cardAttachmentSection {{
+    background: {COLORS['surface']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 12px;
+}}
+
+#cardAttachmentPreview {{
+    background: {COLORS['surface_subtle']};
+    color: {COLORS['muted']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 10px;
 }}
 
 #fieldLabel {{
@@ -926,6 +1128,14 @@ QPushButton:disabled {{
     background: transparent;
 }}
 
+#headerBrand {{
+    background: transparent;
+}}
+
+#organizationLogo {{
+    background: transparent;
+}}
+
 #sidebarLogo {{
     background: transparent;
     color: {COLORS['primary']};
@@ -985,11 +1195,11 @@ QPushButton:disabled {{
 
 #logoutButton:hover {{
     background: {COLORS['danger_soft']};
-    color: #962D20;
+    color: {COLORS['danger']};
 }}
 
 #logoutButton:pressed {{
-    background: #F5D7D2;
+    background: {COLORS['danger_soft']};
 }}
 
 /* =========================================================
@@ -1024,7 +1234,7 @@ QPushButton:disabled {{
 }}
 
 #globalHeaderSearch:hover {{
-    background: #E9E5DC;
+    background: {COLORS['surface_subtle']};
 }}
 
 #globalHeaderSearch:focus {{
@@ -1297,7 +1507,7 @@ QScrollBar:vertical {{
 }}
 
 QScrollBar::handle:vertical {{
-    background: #D5D0C5;
+    background: {COLORS['primary_muted']};
     min-height: 28px;
     border-radius: 3px;
 }}
@@ -1311,9 +1521,9 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
 }}
 
 #notice {{
-    background: #FDF3E7;
-    color: #8A531B;
-    border: 1px solid #F3DEC2;
+    background: {COLORS['primary_soft']};
+    color: {COLORS['primary']};
+    border: 1px solid {COLORS['primary_muted']};
     border-radius: 10px;
     padding: 11px 14px;
 }}
@@ -1323,6 +1533,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
 }}
 
 #value {{
+    background: transparent;
     color: {COLORS['primary']};
     font-weight: 700;
 }}

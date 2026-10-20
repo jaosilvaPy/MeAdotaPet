@@ -1,7 +1,12 @@
 from datetime import datetime
+import logging
 import json
+import re
+import unicodedata
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl, QUrlQuery
+from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -10,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTextBrowser,
     QTableWidget,
     QTableWidgetItem,
@@ -17,7 +23,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from services.interessados_service import listar_interessados
+from services.interessados_service import (
+    atualizar_status_interessado,
+    listar_interessados,
+)
 
 class FormulariosPage(QWidget):
 
@@ -374,7 +383,7 @@ class FormulariosPage(QWidget):
         )
 
         label.setStyleSheet(
-            "color: #172033; font-weight: 700;"
+            "color: #1F2924; font-weight: 700;"
         )
 
         description = QLabel(
@@ -382,7 +391,7 @@ class FormulariosPage(QWidget):
         )
 
         description.setStyleSheet(
-            "color: #64748B; font-size: 10px;"
+            "color: #6E7B73; font-size: 10px;"
         )
 
         layout.addWidget(label)
@@ -416,8 +425,8 @@ class FormulariosPage(QWidget):
 
         avatar.setStyleSheet(
             """
-            color: #174EA6;
-            background: #DCE8FF;
+            color: #2F5D50;
+            background: #E3EFEA;
             border-radius: 18px;
             font-size: 15px;
             font-weight: 700;
@@ -432,7 +441,7 @@ class FormulariosPage(QWidget):
         person = QLabel(name)
 
         person.setStyleSheet(
-            "color: #131B2E; font-weight: 700;"
+            "color: #1F2924; font-weight: 700;"
         )
 
         email = QLabel(
@@ -445,7 +454,7 @@ class FormulariosPage(QWidget):
         )
 
         email.setStyleSheet(
-            "color: #64748B; font-size: 10px;"
+            "color: #6E7B73; font-size: 10px;"
         )
 
         details.addWidget(person)
@@ -475,24 +484,24 @@ class FormulariosPage(QWidget):
 
         colors = {
             "aprovado": (
-                "#00665C",
-                "#89F5E7",
+                "#2F5D50",
+                "#E3EFEA",
             ),
             "em_analise": (
-                "#174EA6",
-                "#DCE8FF",
+                "#2F5D50",
+                "#E3EFEA",
             ),
             "recusado": (
-                "#BA1A1A",
-                "#FFDAD6",
+                "#B83B2B",
+                "#FBECE9",
             ),
         }
 
         foreground, background = colors.get(
             status,
             (
-                "#424751",
-                "#EAEDFF",
+                "#4A5750",
+                "#EFECE5",
             ),
         )
 
@@ -589,14 +598,7 @@ class FormulariosPage(QWidget):
                 )
             )
         )
-
-        title.setStyleSheet(
-            """
-            color: #172033;
-            font-size: 22px;
-            font-weight: 700;
-            """
-        )
+        title.setObjectName("dialogTitle")
 
         header_layout.addWidget(title)
 
@@ -625,12 +627,7 @@ class FormulariosPage(QWidget):
             f"Status: {status}"
         )
 
-        info.setStyleSheet(
-            """
-            color: #64748B;
-            font-size: 12px;
-            """
-        )
+        info.setObjectName("dialogSubtitle")
 
         header_layout.addWidget(info)
         layout.addWidget(header)
@@ -643,10 +640,10 @@ class FormulariosPage(QWidget):
             """
             QTextBrowser {
                 background: #FFFFFF;
-                border: 1px solid #E5E9F0;
+                border: 1px solid #E6E2D8;
                 border-radius: 10px;
                 padding: 18px;
-                color: #172033;
+                color: #1F2924;
                 font-size: 13px;
             }
             """
@@ -664,6 +661,8 @@ class FormulariosPage(QWidget):
             1,
         )
 
+        self._add_vaccine_card_section(janela, layout, respostas, item)
+
         botoes = QHBoxLayout()
         botoes.addStretch()
 
@@ -675,6 +674,252 @@ class FormulariosPage(QWidget):
         layout.addLayout(botoes)
 
         janela.exec()
+
+    def _add_vaccine_card_section(self, janela, layout, respostas, item):
+        section = QWidget()
+        section.setObjectName("cardAttachmentSection")
+        section_layout = QVBoxLayout(section)
+        section_layout.setContentsMargins(14, 12, 14, 12)
+        section_layout.setSpacing(8)
+
+        title = QLabel("Cartão de vacinação")
+        title.setObjectName("dialogSectionTitle")
+        section_layout.addWidget(title)
+
+        links = self._get_cartao_vacinacao_links(respostas, item)
+        if not links:
+            missing = QLabel("Nenhum cartão de vacinação anexado")
+            missing.setObjectName("muted")
+            section_layout.addWidget(missing)
+            layout.addWidget(section)
+            return
+
+        content = QHBoxLayout()
+        content.setSpacing(12)
+
+        preview = QLabel("Carregando imagem...")
+        preview.setObjectName("cardAttachmentPreview")
+        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview.setFixedSize(220, 120)
+        preview.setWordWrap(True)
+        content.addWidget(preview)
+
+        actions = QVBoxLayout()
+        open_original = QPushButton("Abrir arquivo original")
+        open_original.setObjectName("secondaryButton")
+        open_original.clicked.connect(
+            lambda checked=False, url=QUrl(links[0]):
+            self._open_original_card(url)
+        )
+        actions.addWidget(open_original)
+
+        enlarge = QPushButton("Ampliar imagem")
+        enlarge.setObjectName("secondaryButton")
+        enlarge.setEnabled(False)
+        actions.addWidget(enlarge)
+        actions.addStretch()
+        content.addLayout(actions)
+        content.addStretch()
+        section_layout.addLayout(content)
+        layout.addWidget(section)
+
+        image_state = {"pixmap": None}
+        enlarge.clicked.connect(
+            lambda checked=False:
+            self._show_card_image(image_state["pixmap"])
+        )
+
+        manager = QNetworkAccessManager(janela)
+        manager.finished.connect(
+            lambda reply:
+            self._finish_card_preview(reply, preview, enlarge, image_state)
+        )
+        manager.get(
+            QNetworkRequest(self._card_preview_url(links[0]))
+        )
+
+    @staticmethod
+    def _get_cartao_vacinacao_links(respostas, item=None):
+        sources = [respostas]
+        if isinstance(item, dict):
+            sources.append(
+                {
+                    key: value
+                    for key, value in item.items()
+                    if key != "respostas_formulario"
+                }
+            )
+
+        for source in sources:
+            if not isinstance(source, dict):
+                continue
+
+            for key, value in source.items():
+                normalized_key = unicodedata.normalize(
+                    "NFKD", str(key)
+                ).encode("ascii", "ignore").decode("ascii").lower()
+                normalized_key = re.sub(r"[^a-z0-9]", "", normalized_key)
+                if "cartao" not in normalized_key or "vacin" not in normalized_key:
+                    continue
+
+                values = value if isinstance(value, list) else [value]
+                links = []
+                for answer in values:
+                    if isinstance(answer, dict):
+                        answer = next(
+                            (
+                                answer[key]
+                                for key in (
+                                    "url",
+                                    "file_url",
+                                    "link",
+                                    "id",
+                                    "file_id",
+                                    "fileId",
+                                )
+                                if answer.get(key)
+                            ),
+                            "",
+                        )
+
+                    text = str(answer or "")
+                    candidates = re.findall(
+                        r"https?://[^\s,;]+",
+                        text,
+                        re.IGNORECASE,
+                    )
+                    if not candidates and re.fullmatch(r"[A-Za-z0-9_-]{10,}", text):
+                        candidates = [text]
+
+                    for candidate in candidates:
+                        candidate = candidate.rstrip(").]}>'\"")
+                        if re.fullmatch(r"[A-Za-z0-9_-]{10,}", candidate):
+                            drive_url = QUrl("https://drive.google.com/open")
+                            query = QUrlQuery()
+                            query.addQueryItem("id", candidate)
+                            drive_url.setQuery(query)
+                            links.append(drive_url.toString())
+                            continue
+
+                        url = QUrl(candidate)
+                        if (
+                            url.isValid()
+                            and url.scheme().lower() == "https"
+                            and url.host().lower()
+                            in {
+                                "drive.google.com",
+                                "www.drive.google.com",
+                                "docs.google.com",
+                            }
+                        ):
+                            links.append(url.toString())
+
+                if links:
+                    return list(dict.fromkeys(links))
+
+        return []
+
+    @staticmethod
+    def _card_preview_url(card_url):
+        url = QUrl(card_url)
+        if url.host().lower() not in {
+            "drive.google.com",
+            "www.drive.google.com",
+        }:
+            return url
+
+        file_id = QUrlQuery(url).queryItemValue("id")
+        if not file_id:
+            path_parts = url.path().split("/")
+            if "d" in path_parts:
+                file_index = path_parts.index("d") + 1
+                if file_index < len(path_parts):
+                    file_id = path_parts[file_index]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{10,}", file_id or ""):
+            return url
+
+        download_url = QUrl("https://drive.google.com/uc")
+        query = QUrlQuery()
+        query.addQueryItem("export", "download")
+        query.addQueryItem("id", file_id)
+        download_url.setQuery(query)
+        return download_url
+
+    @staticmethod
+    def _finish_card_preview(reply, preview, enlarge, image_state):
+        if reply.error() != QNetworkReply.NetworkError.NoError:
+            preview.setText(
+                "Não foi possível exibir a imagem. "
+                "Use o arquivo original."
+            )
+            reply.deleteLater()
+            return
+
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(bytes(reply.readAll())):
+            preview.setText(
+                "O anexo não pôde ser exibido como imagem. "
+                "Use o arquivo original."
+            )
+            reply.deleteLater()
+            return
+
+        image_state["pixmap"] = pixmap
+        preview.setText("")
+        preview.setPixmap(
+            pixmap.scaled(
+                preview.contentsRect().size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        enlarge.setEnabled(True)
+        reply.deleteLater()
+
+    def _show_card_image(self, pixmap):
+        if pixmap is None or pixmap.isNull():
+            return
+
+        window = QDialog(self)
+        window.setWindowTitle("Cartão de vacinação")
+        window.resize(1000, 800)
+
+        layout = QVBoxLayout(window)
+        viewer = QScrollArea()
+        viewer.setWidgetResizable(True)
+
+        image = QLabel()
+        factor = min(
+            2.0,
+            960 / pixmap.width(),
+            720 / pixmap.height(),
+        )
+        image.setPixmap(
+            pixmap.scaled(
+                max(1, round(pixmap.width() * factor)),
+                max(1, round(pixmap.height() * factor)),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        viewer.setWidget(image)
+        layout.addWidget(viewer)
+
+        close = QPushButton("Fechar")
+        close.setObjectName("secondaryButton")
+        close.clicked.connect(window.accept)
+        layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+
+        window.exec()
+
+    def _open_original_card(self, url):
+        if not QDesktopServices.openUrl(url):
+            QMessageBox.warning(
+                self,
+                "Cartão de vacinação",
+                "Não foi possível abrir o arquivo original no navegador.",
+            )
 
     @staticmethod
     def _get_respostas(item):
@@ -1002,7 +1247,7 @@ class FormulariosPage(QWidget):
             <style>
                 body {
                     font-family: Arial;
-                    color: #172033;
+                    color: #1F2924;
                 }
 
                 .section {
@@ -1011,16 +1256,16 @@ class FormulariosPage(QWidget):
                 }
 
                 .section-title {
-                    color: #1E5AA0;
+                    color: #2F5D50;
                     font-size: 17px;
                     font-weight: bold;
                     padding-bottom: 8px;
-                    border-bottom: 2px solid #E5E9F0;
+                    border-bottom: 2px solid #E6E2D8;
                     margin-bottom: 15px;
                 }
 
                 .question {
-                    color: #172033;
+                    color: #1F2924;
                     font-size: 13px;
                     font-weight: bold;
                     margin-top: 12px;
@@ -1028,23 +1273,23 @@ class FormulariosPage(QWidget):
                 }
 
                 .answer {
-                    color: #475569;
-                    background: #F5F7FA;
-                    border: 1px solid #E5E9F0;
-                    border-radius: 7px;
+                    color: #4A5750;
+                    background: #FCFBF8;
+                    border: 1px solid #E6E2D8;
+                    border-radius: 10px;
                     padding: 9px;
                     margin-bottom: 10px;
                 }
 
                 .empty {
-                    color: #94A3B8;
+                    color: #6E7B73;
                     font-style: italic;
                 }
 
                 .header-card {
-                    background: #F5F7FA;
-                    border: 1px solid #E5E9F0;
-                    border-radius: 10px;
+                    background: #FCFBF8;
+                    border: 1px solid #E6E2D8;
+                    border-radius: 12px;
                     padding: 12px;
                     margin-bottom: 20px;
                 }
@@ -1298,16 +1543,55 @@ class FormulariosPage(QWidget):
 
     def _approve_form(self, item):
         protocolo = item.get("protocolo", item.get("id", "N/A"))
-        QMessageBox.information(
+        resposta = QMessageBox.question(
             self,
             "Aprovar formulário",
-            f"Aprovar o formulário do protocolo #{protocolo}?"
+            f"Aprovar o formulário do protocolo #{protocolo}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
+        if resposta != QMessageBox.StandardButton.Yes:
+            return
+        self._update_form_status(item, "aprovado")
 
     def _reject_form(self, item):
         protocolo = item.get("protocolo", item.get("id", "N/A"))
-        QMessageBox.information(
+        resposta = QMessageBox.question(
             self,
             "Recusar formulário",
-            f"Recusar o formulário do protocolo #{protocolo}?"
+            f"Recusar o formulário do protocolo #{protocolo}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if resposta != QMessageBox.StandardButton.Yes:
+            return
+        self._update_form_status(item, "recusado")
+
+    def _update_form_status(self, item, status):
+        interessado_id = item.get("id")
+        if not interessado_id:
+            QMessageBox.critical(
+                self,
+                "Não foi possível atualizar o formulário",
+                "Este registro não possui identificador para salvar a decisão.",
+            )
+            return
+
+        try:
+            atualizar_status_interessado(interessado_id, status)
+            self.load_data()
+        except Exception as error:
+            logging.exception("Falha ao atualizar status do formulário.")
+            QMessageBox.critical(
+                self,
+                "Erro ao atualizar formulário",
+                f"Não foi possível salvar o novo status:\n{error}",
+            )
+            return
+
+        status_label = "aprovado" if status == "aprovado" else "recusado"
+        QMessageBox.information(
+            self,
+            "Status atualizado",
+            f"O formulário foi {status_label} com sucesso.",
         )
