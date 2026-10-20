@@ -43,7 +43,10 @@ Deno.serve(async (request) => {
       for (let page = 1; ; page += 1) {
         const { data: result, error: usersError } =
           await adminClient.auth.admin.listUsers({ page, perPage: 100 });
-        if (usersError) throw new Error("Não foi possível consultar os usuários.");
+        if (usersError) {
+          console.error("Erro listUsers:", usersError);
+          throw new Error(`Não foi possível consultar os usuários: ${usersError.message || JSON.stringify(usersError)}`);
+        }
         const match = result.users.find((u) => (u.email ?? "").toLowerCase() === normalized);
         if (match) return match;
         if (result.users.length < 100) break;
