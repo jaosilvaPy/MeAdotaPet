@@ -1,10 +1,12 @@
 import sys
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QFont
+from PySide6.QtCore import QByteArray, QPoint, QSize, Qt
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFrame,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -29,62 +31,198 @@ from services.funcionarios_service import (
 )
 from services.supabase_client import MOCK_MODE, supabase
 
+# Paleta orgânica e acolhedora: Verde Sálvia Profundo, Terracota Suave e Areia/Linho
 COLORS = {
-    "primary": "#4263EB",
-    "background": "#F5F7FA",
-    "text": "#172033",
-    "muted": "#64748B",
-    "border": "#E5E9F0",
-    "danger": "#E03131",
+    "primary": "#2F5D50",          # Verde sálvia profundo / pinho
+    "primary_hover": "#244A3F",    # Sálvia escuro para hover
+    "primary_pressed": "#1B3830",  # Sálvia intenso para clique
+    "primary_soft": "#E3EFEA",     # Fundo suave para item ativo / foco
+    "primary_muted": "#B8D1C8",    # Borda sutil sálvia
+    "accent": "#C86D51",           # Terracota acolhedor
+    "accent_soft": "#F6E5DF",      # Terracota suave (avatar e destaques)
+    "accent_text": "#8C3F27",      # Terracota escuro para alto contraste
+    "background": "#F6F4EF",       # Linho / Alabastro quente (área de trabalho)
+    "surface": "#FCFBF8",          # Marfim suave (sidebar, header e cards)
+    "surface_elevated": "#FFFFFF", # Branco puro para inputs focados e modais
+    "surface_subtle": "#EFECE5",   # Pedra suave para campos de busca e hover neutro
+    "text": "#1F2924",             # Carvão orgânico (substitui preto/azul escuro frio)
+    "text_secondary": "#4A5750",   # Ardósia quente para textos de apoio
+    "muted": "#6E7B73",            # Cinza-sálvia para metadados e legendas
+    "border": "#E6E2D8",           # Divisor sutil de areia (sem bordas duras)
+    "danger": "#B83B2B",           # Vermelho terroso
+    "danger_soft": "#FBECE9",      # Fundo suave de alerta/saída
 }
+
+_SVG_PATHS = {
+    "inicio": (
+        '<rect x="3" y="3" width="7" height="7" rx="1.8"/>'
+        '<rect x="14" y="3" width="7" height="7" rx="1.8"/>'
+        '<rect x="14" y="14" width="7" height="7" rx="1.8"/>'
+        '<rect x="3" y="14" width="7" height="7" rx="1.8"/>'
+    ),
+    "formularios": (
+        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>'
+        '<polyline points="14 2 14 8 20 8"/>'
+        '<line x1="8" y1="13" x2="16" y2="13"/>'
+        '<line x1="8" y1="17" x2="13" y2="17"/>'
+    ),
+    "adotantes": (
+        '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>'
+        '<circle cx="9" cy="7" r="4"/>'
+        '<path d="M23 21v-2a4 4 0 0 0-3-3.87"/>'
+        '<path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
+    ),
+    "animais": (
+        '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78'
+        'l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>'
+    ),
+    "admin": (
+        '<circle cx="12" cy="12" r="3"/>'
+        '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06'
+        'a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09'
+        'A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06'
+        'a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09'
+        'A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06'
+        'a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09'
+        'a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06'
+        'a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09'
+        'a1.65 1.65 0 0 0-1.51 1z"/>'
+    ),
+    "logout": (
+        '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>'
+        '<polyline points="16 17 21 12 16 7"/>'
+        '<line x1="21" y1="12" x2="9" y2="12"/>'
+    ),
+    "search": (
+        '<circle cx="11" cy="11" r="7"/>'
+        '<line x1="20" y1="20" x2="16.2" y2="16.2"/>'
+    ),
+    "user": (
+        '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>'
+        '<circle cx="12" cy="7" r="4"/>'
+    ),
+    "key": (
+        '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777'
+        'zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>'
+    ),
+}
+
+
+def make_svg_icon(name: str, color: str = COLORS["text_secondary"], size: int = 18) -> QIcon:
+    """Renderiza um QIcon vetorial nítido a partir de paths SVG padronizados."""
+    inner = _SVG_PATHS.get(name, _SVG_PATHS["inicio"])
+    svg_xml = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="1.85" '
+        f'stroke-linecap="round" stroke-linejoin="round">{inner}</svg>'
+    )
+    dpr = 2
+    pixmap = QPixmap(size * dpr, size * dpr)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    renderer = QSvgRenderer(QByteArray(svg_xml.encode("utf-8")))
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(dpr)
+    return QIcon(pixmap)
+
+
+def apply_soft_shadow(widget: QWidget, blur: int = 24, y_offset: int = 4, alpha: int = 16):
+    """Aplica sombra difusa e orgânica com deslocamento vertical sutil."""
+    shadow = QGraphicsDropShadowEffect(widget)
+    shadow.setBlurRadius(blur)
+    shadow.setOffset(0, y_offset)
+    shadow.setColor(QColor(31, 41, 36, alpha))
+    widget.setGraphicsEffect(shadow)
+
 
 class Sidebar(QFrame):
     def __init__(self, on_navigate, on_logout, usuario=None):
         super().__init__()
         self.setObjectName("sidebar")
-        self.setFixedWidth(256)
+        self.setFixedWidth(268)
+        self.nav_buttons = {}
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 28, 20, 24)
+        layout.setSpacing(6)
 
-        logo = QLabel("Abrace\nMEADOTAPET")
-        logo.setObjectName("sidebarLogo")
-        layout.addWidget(logo)
+        # Identidade da ONG com hierarquia tipográfica acolhedora
+        brand_container = QWidget()
+        brand_container.setObjectName("brandContainer")
+        brand_layout = QVBoxLayout(brand_container)
+        brand_layout.setContentsMargins(10, 0, 10, 18)
+        brand_layout.setSpacing(3)
 
-        section = QLabel("NAVEGACAO PRINCIPAL")
-        section.setObjectName("sidebarSection")
-        layout.addWidget(section)
+        logo_title = QLabel("Abrace")
+        logo_title.setObjectName("sidebarLogo")
+        logo_title_font = QFont("Segoe UI", 19, QFont.Weight.Bold)
+        logo_title.setFont(logo_title_font)
+
+        logo_subtitle = QLabel("MeAdotaPet · Gestão da ONG")
+        logo_subtitle.setObjectName("sidebarSubtitle")
+        logo_sub_font = QFont("Segoe UI", 9, QFont.Weight.Medium)
+        logo_subtitle.setFont(logo_sub_font)
+
+        brand_layout.addWidget(logo_title)
+        brand_layout.addWidget(logo_subtitle)
+        layout.addWidget(brand_container)
 
         entries = [
-            ("inicio", "▦  Inicio"),
-            ("formularios", "▤  Formularios recebidos"),
-            ("adotantes", "♙  Historico de adotantes"),
-            ("animais", "♥  Catálogo de animais"),
+            ("inicio", "Início"),
+            ("formularios", "Formulários recebidos"),
+            ("adotantes", "Histórico de adotantes"),
+            ("animais", "Catálogo de animais"),
         ]
         is_admin = (
             isinstance(usuario, dict)
             and str(usuario.get("role") or "").strip().lower() == "admin"
         )
         if is_admin:
-            entries.append(("admin", "⚙  Administração"))
+            entries.append(("admin", "Administração"))
 
         for key, label in entries:
             button = QPushButton(label)
             button.setObjectName("navButton")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setIcon(make_svg_icon(key, COLORS["text_secondary"], 18))
+            button.setIconSize(QSize(18, 18))
+            button.setMinimumHeight(44)
 
             button.clicked.connect(
-                lambda checked=False, target=key:
-                on_navigate(target)
+                lambda checked=False, target=key: on_navigate(target)
             )
 
+            self.nav_buttons[key] = button
             layout.addWidget(button)
 
         layout.addStretch()
 
-        logout = QPushButton("Sair")
+        divider = QFrame()
+        divider.setObjectName("sidebarDivider")
+        divider.setFixedHeight(1)
+        layout.addWidget(divider)
+        layout.addSpacing(6)
+
+        logout = QPushButton("Encerrar sessão")
         logout.setObjectName("logoutButton")
+        logout.setCursor(Qt.CursorShape.PointingHandCursor)
+        logout.setIcon(make_svg_icon("logout", COLORS["danger"], 17))
+        logout.setIconSize(QSize(17, 17))
+        logout.setMinimumHeight(42)
         logout.clicked.connect(on_logout)
 
         layout.addWidget(logout)
+
+    def set_active_page(self, active_key: str):
+        """Atualiza o estado ativo e a cor do ícone SVG da navegação."""
+        for key, button in self.nav_buttons.items():
+            is_active = key == active_key
+            button.setChecked(is_active)
+            icon_color = COLORS["primary"] if is_active else COLORS["text_secondary"]
+            button.setIcon(make_svg_icon(key, icon_color, 18))
 
 
 class GlobalHeader(QFrame):
@@ -92,7 +230,6 @@ class GlobalHeader(QFrame):
         super().__init__()
 
         self.setObjectName("globalHeader")
-
         self.usuario = usuario or {}
 
         self.nome_usuario = self._get_user_name()
@@ -100,103 +237,88 @@ class GlobalHeader(QFrame):
         self.email_usuario = self._get_user_email()
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(22, 10, 22, 10)
-        row.setSpacing(12)
+        row.setContentsMargins(28, 14, 28, 14)
+        row.setSpacing(18)
 
         # =====================================================
-        # TÍTULO
+        # TÍTULO E CONTEXTO DA SESSÃO
         # =====================================================
 
-        title = QLabel("Abrace Gestao")
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(2)
+
+        title = QLabel("Abrace Gestão")
         title.setObjectName("globalHeaderTitle")
+        title.setFont(QFont("Segoe UI", 14, QFont.Weight.DemiBold))
 
-        row.addWidget(title)
+        subtitle = QLabel("Painel de adoção responsável e acolhimento")
+        subtitle.setObjectName("globalHeaderSubtitle")
+        subtitle.setFont(QFont("Segoe UI", 9, QFont.Weight.Normal))
+
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+        row.addLayout(title_col)
 
         row.addStretch()
 
         # =====================================================
-        # BUSCA
+        # BUSCA INTEGRADA COM ÍCONE SVG
         # =====================================================
 
         search = QLineEdit()
         search.setObjectName("globalHeaderSearch")
-
-        search.setPlaceholderText(
-            "Buscar adotante, pet ou protocolo..."
+        search.setPlaceholderText("Buscar adotante, pet ou protocolo...")
+        search.setClearButtonEnabled(True)
+        search.setFixedWidth(320)
+        search.setMinimumHeight(38)
+        search.addAction(
+            make_svg_icon("search", COLORS["muted"], 16),
+            QLineEdit.ActionPosition.LeadingPosition,
         )
-
-        search.setFixedWidth(300)
 
         row.addWidget(search)
 
         # =====================================================
-        # AVATAR
+        # IDENTIFICAÇÃO E AVATAR LIMPO
         # =====================================================
 
-        iniciais = self._get_initials(
-            self.nome_usuario
-        )
+        user_Summary = QVBoxLayout()
+        user_Summary.setContentsMargins(6, 0, 2, 0)
+        user_Summary.setSpacing(1)
+        user_Summary.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        self.avatar_button = QPushButton(
-            iniciais
-        )
+        self.header_name_label = QLabel(self.nome_usuario)
+        self.header_name_label.setObjectName("headerUserName")
+        self.header_name_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.header_name_label.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
 
-        self.avatar_button.setObjectName(
-            "profileAvatar"
-        )
+        self.header_role_label = QLabel(self.funcao_usuario)
+        self.header_role_label.setObjectName("headerUserRole")
+        self.header_role_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.header_role_label.setFont(QFont("Segoe UI", 8, QFont.Weight.Normal))
 
-        self.avatar_button.setFixedSize(
-            42,
-            42,
-        )
+        user_Summary.addWidget(self.header_name_label)
+        user_Summary.addWidget(self.header_role_label)
+        row.addLayout(user_Summary)
 
-        self.avatar_button.setCursor(
-            Qt.CursorShape.PointingHandCursor
-        )
+        iniciais = self._get_initials(self.nome_usuario)
 
-        self.avatar_button.setToolTip(
-            "Abrir perfil"
-        )
+        self.avatar_button = QPushButton(iniciais)
+        self.avatar_button.setObjectName("profileAvatar")
+        self.avatar_button.setFixedSize(40, 40)
+        self.avatar_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.avatar_button.setToolTip("Abrir menu de perfil e conta")
+        self.avatar_button.clicked.connect(self._open_profile_menu)
 
-        self.avatar_button.setStyleSheet(
-            """
-            QPushButton#profileAvatar {
-                background: #DCE8FF;
-                color: #174EA6;
-                border: 2px solid #FFFFFF;
-                border-radius: 21px;
-                font-size: 13px;
-                font-weight: 800;
-            }
-
-            QPushButton#profileAvatar:hover {
-                background: #C9DAFF;
-                border: 2px solid #4263EB;
-            }
-
-            QPushButton#profileAvatar:pressed {
-                background: #B8CEFF;
-            }
-            """
-        )
-
-        self.avatar_button.clicked.connect(
-            self._open_profile_menu
-        )
-
-        row.addWidget(
-            self.avatar_button
-        )
+        row.addWidget(self.avatar_button)
 
     # =====================================================
     # DADOS DO USUÁRIO
     # =====================================================
 
     def _get_user_name(self):
-        if not isinstance(
-            self.usuario,
-            dict,
-        ):
+        if not isinstance(self.usuario, dict):
             return "Carla Santos"
 
         return (
@@ -209,10 +331,7 @@ class GlobalHeader(QFrame):
         )
 
     def _get_user_role(self):
-        if not isinstance(
-            self.usuario,
-            dict,
-        ):
+        if not isinstance(self.usuario, dict):
             return "Atendente"
 
         role = str(self.usuario.get("role") or "").strip().lower()
@@ -230,10 +349,7 @@ class GlobalHeader(QFrame):
         )
 
     def _get_user_email(self):
-        if not isinstance(
-            self.usuario,
-            dict,
-        ):
+        if not isinstance(self.usuario, dict):
             return ""
 
         return (
@@ -252,163 +368,82 @@ class GlobalHeader(QFrame):
         if len(parts) == 1:
             return parts[0][:2].upper()
 
-        return (
-            parts[0][0]
-            + parts[-1][0]
-        ).upper()
+        return (parts[0][0] + parts[-1][0]).upper()
 
     # =====================================================
     # MENU DO PERFIL
     # =====================================================
 
     def _open_profile_menu(self):
-
         menu = QMenu(self)
-
-        menu.setStyleSheet(
-            """
-            QMenu {
-                background: #FFFFFF;
-                border: 1px solid #E5E9F0;
-                border-radius: 10px;
-                padding: 7px;
-            }
-
-            QMenu::item {
-                color: #172033;
-                padding: 10px 18px;
-                border-radius: 6px;
-            }
-
-            QMenu::item:selected {
-                background: #F0F4FF;
-                color: #174EA6;
-            }
-
-            QMenu::separator {
-                height: 1px;
-                background: #E5E9F0;
-                margin: 6px 8px;
-            }
-            """
-        )
+        menu.setObjectName("profileMenu")
 
         # =================================================
         # CABEÇALHO DO USUÁRIO
         # =================================================
 
         user_action = QWidgetAction(menu)
-
         user_widget = QWidget()
+        user_widget.setObjectName("profileMenuHeader")
 
-        user_layout = QVBoxLayout(
-            user_widget
-        )
+        user_layout = QVBoxLayout(user_widget)
+        user_layout.setContentsMargins(14, 12, 14, 10)
+        user_layout.setSpacing(3)
 
-        user_layout.setContentsMargins(
-            12,
-            10,
-            12,
-            10,
-        )
+        name = QLabel(self.nome_usuario)
+        name.setObjectName("profileMenuName")
+        name.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
 
-        user_layout.setSpacing(2)
-
-        name = QLabel(
-            self.nome_usuario
-        )
-
-        name.setStyleSheet(
-            """
-            color: #172033;
-            font-size: 14px;
-            font-weight: 800;
-            """
-        )
-
-        role = QLabel(
-            self.funcao_usuario
-        )
-
-        role.setStyleSheet(
-            """
-            color: #64748B;
-            font-size: 11px;
-            """
-        )
+        role = QLabel(self.funcao_usuario)
+        role.setObjectName("profileMenuRole")
+        role.setFont(QFont("Segoe UI", 9, QFont.Weight.Medium))
 
         user_layout.addWidget(name)
         user_layout.addWidget(role)
 
         if self.email_usuario:
+            email = QLabel(self.email_usuario)
+            email.setObjectName("profileMenuEmail")
+            email.setFont(QFont("Segoe UI", 9, QFont.Weight.Normal))
+            user_layout.addWidget(email)
 
-            email = QLabel(
-                self.email_usuario
-            )
-
-            email.setStyleSheet(
-                """
-                color: #94A3B8;
-                font-size: 10px;
-                """
-            )
-
-            user_layout.addWidget(
-                email
-            )
-
-        user_action.setDefaultWidget(
-            user_widget
-        )
-
-        menu.addAction(
-            user_action
-        )
-
+        user_action.setDefaultWidget(user_widget)
+        menu.addAction(user_action)
         menu.addSeparator()
 
         # =================================================
-        # PERFIL
+        # PERFIL (COM QICON SVG)
         # =================================================
 
         profile_action = QAction(
-            "👤  Perfil",
+            make_svg_icon("user", COLORS["text_secondary"], 16),
+            "Meu perfil",
             menu,
         )
-
-        profile_action.triggered.connect(
-            self._open_profile
-        )
-
-        menu.addAction(
-            profile_action
-        )
+        profile_action.triggered.connect(self._open_profile)
+        menu.addAction(profile_action)
 
         # =================================================
-        # TROCAR SENHA
+        # TROCAR SENHA (COM QICON SVG)
         # =================================================
 
         password_action = QAction(
-            "🔑  Trocar senha",
+            make_svg_icon("key", COLORS["text_secondary"], 16),
+            "Trocar senha",
             menu,
         )
-
-        password_action.triggered.connect(
-            self._change_password
-        )
-
-        menu.addAction(
-            password_action
-        )
+        password_action.triggered.connect(self._change_password)
+        menu.addAction(password_action)
 
         # =================================================
-        # ABRIR MENU
+        # ABRIR MENU ALINHADO À DIREITA DO AVATAR
         # =================================================
 
-        position = self.avatar_button.mapToGlobal(
-            self.avatar_button.rect().bottomLeft()
+        menu_width = max(menu.sizeHint().width(), 220)
+        bottom_right = self.avatar_button.mapToGlobal(
+            self.avatar_button.rect().bottomRight()
         )
-
+        position = QPoint(bottom_right.x() - menu_width, bottom_right.y() + 6)
         menu.exec(position)
 
     # =====================================================
@@ -416,182 +451,81 @@ class GlobalHeader(QFrame):
     # =====================================================
 
     def _open_profile(self):
-
         dialog = QDialog(self)
-
-        dialog.setWindowTitle(
-            "Meu perfil"
-        )
-
-        dialog.setFixedWidth(
-            430
-        )
-
-        dialog.setStyleSheet(
-            """
-            QDialog {
-                background: #FFFFFF;
-                color: #172033;
-            }
-
-            QLabel {
-                color: #172033;
-                background: transparent;
-            }
-
-            QLineEdit {
-                background: #FFFFFF;
-                color: #172033;
-                border: 1px solid #E5E9F0;
-                border-radius: 7px;
-                padding: 9px;
-            }
-            """
-        )
+        dialog.setObjectName("profileDialog")
+        dialog.setWindowTitle("Meu perfil")
+        dialog.setFixedWidth(440)
 
         layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(28, 28, 28, 26)
+        layout.setSpacing(14)
 
-        layout.setContentsMargins(
-            24,
-            24,
-            24,
-            24,
-        )
-
-        layout.setSpacing(12)
-
-        title = QLabel(
-            "Meu perfil"
-        )
-
-        title.setStyleSheet(
-            """
-            color: #172033;
-            font-size: 22px;
-            font-weight: 800;
-            """
-        )
-
+        title = QLabel("Meu perfil")
+        title.setObjectName("dialogTitle")
+        title.setFont(QFont("Segoe UI", 17, QFont.Weight.Bold))
         layout.addWidget(title)
 
-        subtitle = QLabel(
-            "Edite suas informações de usuário."
-        )
+        subtitle = QLabel("Atualize seus dados de identificação na equipe da ONG.")
+        subtitle.setObjectName("dialogSubtitle")
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle)
 
-        subtitle.setStyleSheet(
-            """
-            color: #64748B;
-            font-size: 12px;
-            """
-        )
+        layout.addSpacing(4)
 
-        layout.addWidget(
-            subtitle
-        )
-
-        # -------------------------------------------------
         # NOME
-        # -------------------------------------------------
+        lbl_nome = QLabel("Nome completo")
+        lbl_nome.setObjectName("fieldLabel")
+        layout.addWidget(lbl_nome)
 
-        layout.addWidget(
-            QLabel("Nome")
-        )
+        name_input = QLineEdit(self.nome_usuario)
+        name_input.setMinimumHeight(40)
+        layout.addWidget(name_input)
 
-        name_input = QLineEdit(
-            self.nome_usuario
-        )
-
-        layout.addWidget(
-            name_input
-        )
-
-        # -------------------------------------------------
         # FUNÇÃO
-        # -------------------------------------------------
+        lbl_role = QLabel("Função na ONG")
+        lbl_role.setObjectName("fieldLabel")
+        layout.addWidget(lbl_role)
 
-        layout.addWidget(
-            QLabel("Função")
-        )
+        role_input = QLineEdit(self.funcao_usuario)
+        role_input.setObjectName("readOnlyInput")
+        role_input.setReadOnly(True)
+        role_input.setMinimumHeight(40)
+        layout.addWidget(role_input)
 
-        role_input = QLineEdit(
-            self.funcao_usuario
-        )
-
-        role_input.setReadOnly(
-            True
-        )
-
-        layout.addWidget(
-            role_input
-        )
-
-        # -------------------------------------------------
         # E-MAIL
-        # -------------------------------------------------
+        lbl_email = QLabel("E-mail de acesso")
+        lbl_email.setObjectName("fieldLabel")
+        layout.addWidget(lbl_email)
 
-        layout.addWidget(
-            QLabel("E-mail")
-        )
+        email_input = QLineEdit(self.email_usuario)
+        email_input.setPlaceholderText("Digite seu e-mail")
+        email_input.setMinimumHeight(40)
+        layout.addWidget(email_input)
 
-        email_input = QLineEdit(
-            self.email_usuario
-        )
+        layout.addSpacing(8)
 
-        email_input.setPlaceholderText(
-            "Digite seu e-mail"
-        )
-
-        layout.addWidget(
-            email_input
-        )
-
-        # -------------------------------------------------
         # BOTÕES
-        # -------------------------------------------------
-
         buttons = QHBoxLayout()
-
+        buttons.setSpacing(10)
         buttons.addStretch()
 
-        cancel = QPushButton(
-            "Cancelar"
-        )
+        cancel = QPushButton("Cancelar")
+        cancel.setObjectName("secondaryButton")
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.setMinimumHeight(40)
+        cancel.clicked.connect(dialog.reject)
 
-        cancel.setObjectName(
-            "secondaryButton"
-        )
-
-        cancel.clicked.connect(
-            dialog.reject
-        )
-
-        save = QPushButton(
-            "Salvar alterações"
-        )
-
-        save.setObjectName(
-            "primaryButton"
-        )
-
+        save = QPushButton("Salvar alterações")
+        save.setObjectName("primaryButton")
+        save.setCursor(Qt.CursorShape.PointingHandCursor)
+        save.setMinimumHeight(40)
         save.clicked.connect(
-            lambda: self._save_profile(
-                dialog,
-                name_input,
-                email_input,
-            )
+            lambda: self._save_profile(dialog, name_input, email_input)
         )
 
-        buttons.addWidget(
-            cancel
-        )
-
-        buttons.addWidget(
-            save
-        )
-
-        layout.addLayout(
-            buttons
-        )
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
 
         dialog.exec()
 
@@ -599,24 +533,16 @@ class GlobalHeader(QFrame):
     # SALVAR PERFIL
     # =====================================================
 
-    def _save_profile(
-        self,
-        dialog,
-        name_input,
-        email_input,
-    ):
-
+    def _save_profile(self, dialog, name_input, email_input):
         name = name_input.text().strip()
         email = email_input.text().strip()
 
         if not name or not email or "@" not in email:
-
             QMessageBox.warning(
                 dialog,
                 "Perfil",
                 "Informe um nome e um e-mail válidos.",
             )
-
             return
 
         try:
@@ -639,11 +565,8 @@ class GlobalHeader(QFrame):
             self.usuario["nome"] = name
             self.usuario["email"] = email
 
-        self.avatar_button.setText(
-            self._get_initials(
-                self.nome_usuario
-            )
-        )
+        self.header_name_label.setText(self.nome_usuario)
+        self.avatar_button.setText(self._get_initials(self.nome_usuario))
 
         QMessageBox.information(
             dialog,
@@ -659,27 +582,17 @@ class GlobalHeader(QFrame):
 
     def _change_password(self):
         dialog = QDialog(self.window())
+        dialog.setObjectName("passwordRequestDialog")
         dialog.setWindowTitle("Solicitar troca de senha")
-        dialog.setFixedWidth(440)
-        dialog.setStyleSheet(
-            """
-            QDialog {
-                background: #FFFFFF;
-                color: #172033;
-            }
-            QLabel {
-                color: #172033;
-                background: transparent;
-            }
-            """
-        )
+        dialog.setFixedWidth(450)
 
         layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setContentsMargins(28, 28, 28, 26)
         layout.setSpacing(14)
 
         title = QLabel("Solicitar redefinição de senha")
-        title.setStyleSheet("color: #172033; font-size: 18px; font-weight: 800;")
+        title.setObjectName("dialogTitle")
+        title.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
         layout.addWidget(title)
 
         msg = QLabel(
@@ -688,27 +601,26 @@ class GlobalHeader(QFrame):
             "Assim que o Administrador autorizar no painel, você poderá definir "
             "sua nova senha no próximo login."
         )
+        msg.setObjectName("dialogBodyText")
         msg.setWordWrap(True)
-        msg.setStyleSheet("color: #334155; font-size: 13px; line-height: 1.4;")
         layout.addWidget(msg)
 
+        layout.addSpacing(6)
+
         buttons = QHBoxLayout()
+        buttons.setSpacing(10)
         buttons.addStretch()
 
         cancel = QPushButton("Cancelar")
-        cancel.setStyleSheet(
-            "QPushButton { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; "
-            "border-radius: 7px; padding: 9px 16px; font-weight: 700; }"
-            "QPushButton:hover { background: #E2E8F0; }"
-        )
+        cancel.setObjectName("secondaryButton")
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.setMinimumHeight(40)
         cancel.clicked.connect(dialog.reject)
 
         confirm = QPushButton("Confirmar solicitação")
-        confirm.setStyleSheet(
-            "QPushButton { background: #4263EB; color: #FFFFFF; border: none; "
-            "border-radius: 7px; padding: 9px 16px; font-weight: 700; }"
-            "QPushButton:hover { background: #3154D6; }"
-        )
+        confirm.setObjectName("primaryButton")
+        confirm.setCursor(Qt.CursorShape.PointingHandCursor)
+        confirm.setMinimumHeight(40)
         confirm.clicked.connect(dialog.accept)
 
         buttons.addWidget(cancel)
@@ -743,56 +655,32 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         self.usuario = None
+        self.sidebar = None
 
-        self.setWindowTitle(
-            "MeAdotaPet - Painel da ONG"
-        )
-
-        self.resize(
-            1368,
-            800
-        )
-
-        self.setMinimumSize(
-            1100,
-            720
-        )
+        self.setWindowTitle("MeAdotaPet — Painel da ONG Abrace")
+        self.resize(1380, 820)
+        self.setMinimumSize(1120, 720)
 
         self._show_login()
 
     def _show_login(self):
+        self.sidebar = None
+        self.setCentralWidget(LoginPage(self._login_success))
 
-        self.setCentralWidget(
-            LoginPage(
-                self._login_success
-            )
-        )
-
-    def _login_success(
-        self,
-        usuario,
-    ):
-
+    def _login_success(self, usuario):
         self.usuario = usuario
-
         self._show_panel()
 
     def _show_panel(self):
-
         root = QWidget()
+        root.setObjectName("appShell")
 
         layout = QHBoxLayout(root)
-
-        layout.setContentsMargins(
-            0,
-            0,
-            0,
-            0,
-        )
-
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
         self.stack = QStackedWidget()
+        self.stack.setObjectName("workspaceStack")
 
         self.pages = {
             "inicio": DashboardHome(),
@@ -808,69 +696,39 @@ class MainWindow(QMainWindow):
             self.pages["admin"] = AdminPage(self.usuario)
 
         for page in self.pages.values():
-            self.stack.addWidget(
-                page
-            )
+            self.stack.addWidget(page)
 
         # =================================================
-        # BARRA LATERAL
+        # BARRA LATERAL ORGÂNICA
         # =================================================
 
-        layout.addWidget(
-            Sidebar(
-                self._navigate,
-                self._logout,
-                self.usuario,
-            )
+        self.sidebar = Sidebar(
+            self._navigate,
+            self._logout,
+            self.usuario,
         )
+        layout.addWidget(self.sidebar)
 
         # =================================================
-        # CONTEÚDO PRINCIPAL
+        # CONTEÚDO PRINCIPAL E HEADER INTEGRADO
         # =================================================
 
         content = QWidget()
+        content.setObjectName("workspaceArea")
 
-        content_layout = QVBoxLayout(
-            content
-        )
-
-        content_layout.setContentsMargins(
-            0,
-            0,
-            0,
-            0,
-        )
-
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(0)
 
-        content_layout.addWidget(
-            GlobalHeader(
-                self.usuario
-            )
-        )
+        content_layout.addWidget(GlobalHeader(self.usuario))
+        content_layout.addWidget(self.stack, 1)
 
-        content_layout.addWidget(
-            self.stack,
-            1,
-        )
+        layout.addWidget(content, 1)
 
-        layout.addWidget(
-            content,
-            1,
-        )
+        self.setCentralWidget(root)
+        self._navigate("inicio")
 
-        self.setCentralWidget(
-            root
-        )
-
-        self._navigate(
-            "inicio"
-        )
-
-    def _navigate(
-        self,
-        page,
-    ):
+    def _navigate(self, page):
         if page == "admin":
             is_admin = (
                 isinstance(self.usuario, dict)
@@ -882,288 +740,590 @@ class MainWindow(QMainWindow):
                 self.pages["admin"].carregar_funcionarios()
 
         if page in self.pages:
-
-            self.stack.setCurrentWidget(
-                self.pages[page]
-            )
+            self.stack.setCurrentWidget(self.pages[page])
+            if self.sidebar is not None:
+                self.sidebar.set_active_page(page)
 
     def _logout(self):
-
         if not MOCK_MODE:
-
             try:
                 supabase.auth.sign_out()
-
             except Exception:
                 pass
 
         self.usuario = None
-
         self._show_login()
 
 
 def run():
-    app = (
-        QApplication.instance()
-        or QApplication(sys.argv)
-    )
+    app = QApplication.instance() or QApplication(sys.argv)
 
-    app.setFont(
-        QFont(
-            "Segoe UI",
-            10,
-        )
-    )
-
-    app.setStyleSheet(
-        STYLESHEET
-    )
+    base_font = QFont("Segoe UI", 10)
+    base_font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    app.setFont(base_font)
+    app.setStyleSheet(STYLESHEET)
 
     window = MainWindow()
-
     window.show()
 
     return app.exec()
 
 
 STYLESHEET = f"""
+/* =========================================================
+   BASE & SUPERFÍCIES ORGÂNICAS
+   ========================================================= */
 QWidget {{
-background: {COLORS['background']};
-color: {COLORS['text']};
-font-family: "Segoe UI";
-font-size: 13px;
+    background: {COLORS['background']};
+    color: {COLORS['text']};
+    font-family: "Segoe UI", "Inter", sans-serif;
+    font-size: 13px;
+    selection-background-color: {COLORS['primary_soft']};
+    selection-color: {COLORS['primary']};
 }}
-QMainWindow {{
-background: {COLORS['background']};
+
+QMainWindow, #appShell, #workspaceArea, #workspaceStack {{
+    background: {COLORS['background']};
 }}
-QDialog,
-QMessageBox {{
-background: #FFFFFF;
-color: #172033;
+
+QDialog, QMessageBox {{
+    background: {COLORS['surface_elevated']};
+    color: {COLORS['text']};
 }}
-QDialog QLabel,
-QMessageBox QLabel {{
-background: transparent;
-color: #172033;
+
+QDialog QLabel, QMessageBox QLabel {{
+    background: transparent;
+    color: {COLORS['text']};
 }}
-QLineEdit,
-QComboBox {{
-background: white;
-color: #172033;
-border: 1px solid {COLORS['border']};
-border-radius: 7px;
-padding: 9px;
+
+#dialogTitle {{
+    color: {COLORS['text']};
+    font-size: 19px;
+    font-weight: 700;
 }}
+
+#dialogSubtitle, #dialogBodyText {{
+    color: {COLORS['text_secondary']};
+    font-size: 13px;
+}}
+
+#fieldLabel {{
+    color: {COLORS['text_secondary']};
+    font-size: 12px;
+    font-weight: 600;
+    padding-top: 2px;
+}}
+
+/* =========================================================
+   CAMPOS DE ENTRADA E COMBOS
+   ========================================================= */
+QLineEdit, QComboBox {{
+    background: {COLORS['surface_elevated']};
+    color: {COLORS['text']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 10px;
+    padding: 9px 13px;
+    font-size: 13px;
+}}
+
+QLineEdit:hover, QComboBox:hover {{
+    border: 1px solid {COLORS['primary_muted']};
+}}
+
+QLineEdit:focus, QComboBox:focus {{
+    background: {COLORS['surface_elevated']};
+    border: 1.5px solid {COLORS['primary']};
+}}
+
+QLineEdit#readOnlyInput {{
+    background: {COLORS['surface_subtle']};
+    color: {COLORS['muted']};
+    border: 1px solid {COLORS['border']};
+}}
+
+/* =========================================================
+   BOTÕES GLOBAIS E ESTADOS DE INTERAÇÃO
+   ========================================================= */
 QPushButton {{
-background: {COLORS['primary']};
-color: white;
-border: none;
-border-radius: 7px;
-padding: 10px 16px;
-font-weight: bold;
+    background: {COLORS['primary']};
+    color: #FFFFFF;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 600;
 }}
+
 QPushButton:hover {{
-background: #3154D6;
+    background: {COLORS['primary_hover']};
 }}
-#sidebar {{
-background: #FFFFFF;
-border-right: 1px solid #E8EBF2;
+
+QPushButton:pressed {{
+    background: {COLORS['primary_pressed']};
 }}
-#sidebarSection {{
-color: #727782;
-font-size: 10px;
-font-weight: bold;
-padding: 14px 10px 4px;
+
+QPushButton:disabled {{
+    background: {COLORS['surface_subtle']};
+    color: {COLORS['muted']};
 }}
-#globalHeader {{
-background: #1E5AA0;
-min-height: 64px;
-}}
-#globalHeaderTitle,
-#globalHeader > QLabel {{
-background: transparent;
-color: white;
-}}
-#globalHeaderTitle {{
-font-size: 17px;
-font-weight: bold;
-}}
-#globalHeaderSearch {{
-background: #004280;
-color: white;
-border: none;
-border-radius: 9px;
-padding: 9px 12px;
-}}
-#globalHeaderSearch::placeholder {{
-color: #DCE8FF;
-}}
-#sidebarLogo {{
-color: #004280;
-font-size: 18px;
-font-weight: bold;
-padding: 18px 10px;
-}}
-#navButton,
-#logoutButton {{
-background: transparent;
-color: #424751;
-text-align: left;
-border-radius: 9px;
-padding: 9px 12px;
-}}
-#navButton:hover {{
-background: #EAEDFF;
-color: #131B2E;
-}}
-#logoutButton {{
-color: #BA1A1A;
-}}
-#pageTitle {{
-font-size: 25px;
-font-weight: bold;
-padding-top: 18px;
-}}
-#secondaryButton {{
-background: white;
-color: {COLORS['primary']};
-border: 1px solid #C7D2FE;
-}}
-#secondaryButton:hover {{
-background: #EEF2FF;
-}}
+
 #primaryButton {{
-background: #4263EB;
-color: white;
+    background: {COLORS['primary']};
+    color: #FFFFFF;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-weight: 600;
 }}
+
 #primaryButton:hover {{
-background: #3154D6;
+    background: {COLORS['primary_hover']};
 }}
+
+#primaryButton:pressed {{
+    background: {COLORS['primary_pressed']};
+}}
+
+#secondaryButton {{
+    background: {COLORS['surface_elevated']};
+    color: {COLORS['text']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-weight: 600;
+}}
+
+#secondaryButton:hover {{
+    background: {COLORS['surface_subtle']};
+    border: 1px solid {COLORS['primary_muted']};
+    color: {COLORS['primary']};
+}}
+
+#secondaryButton:pressed {{
+    background: {COLORS['primary_soft']};
+}}
+
 #newButton {{
-background: #0EA5E9;
-color: white;
-border-radius: 7px;
+    background: {COLORS['accent']};
+    color: #FFFFFF;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-weight: 600;
 }}
+
 #newButton:hover {{
-background: #0284C7;
+    background: #B55D42;
 }}
+
+/* =========================================================
+   SIDEBAR HARMÔNICA E NAVEGAÇÃO
+   ========================================================= */
+#sidebar {{
+    background: {COLORS['surface']};
+    border-right: 1px solid {COLORS['border']};
+}}
+
+#brandContainer {{
+    background: transparent;
+}}
+
+#sidebarLogo {{
+    background: transparent;
+    color: {COLORS['primary']};
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+}}
+
+#sidebarSubtitle {{
+    background: transparent;
+    color: {COLORS['muted']};
+    font-size: 11px;
+    font-weight: 500;
+}}
+
+#sidebarDivider {{
+    background: {COLORS['border']};
+    border: none;
+}}
+
+#navButton {{
+    background: transparent;
+    color: {COLORS['text_secondary']};
+    text-align: left;
+    border: none;
+    border-radius: 11px;
+    padding: 11px 14px;
+    font-size: 13px;
+    font-weight: 500;
+}}
+
+#navButton:hover {{
+    background: {COLORS['surface_subtle']};
+    color: {COLORS['text']};
+}}
+
+#navButton:pressed {{
+    background: {COLORS['primary_soft']};
+}}
+
+#navButton:checked {{
+    background: {COLORS['primary_soft']};
+    color: {COLORS['primary']};
+    font-weight: 700;
+}}
+
+#logoutButton {{
+    background: transparent;
+    color: {COLORS['danger']};
+    text-align: left;
+    border: none;
+    border-radius: 11px;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+
+#logoutButton:hover {{
+    background: {COLORS['danger_soft']};
+    color: #962D20;
+}}
+
+#logoutButton:pressed {{
+    background: #F5D7D2;
+}}
+
+/* =========================================================
+   GLOBAL HEADER INTEGRADO (SEM CONFLITO DE CORES)
+   ========================================================= */
+#globalHeader {{
+    background: {COLORS['surface']};
+    border-bottom: 1px solid {COLORS['border']};
+    min-height: 70px;
+}}
+
+#globalHeaderTitle {{
+    background: transparent;
+    color: {COLORS['text']};
+    font-size: 17px;
+    font-weight: 700;
+}}
+
+#globalHeaderSubtitle {{
+    background: transparent;
+    color: {COLORS['muted']};
+    font-size: 11px;
+}}
+
+#globalHeaderSearch {{
+    background: {COLORS['surface_subtle']};
+    color: {COLORS['text']};
+    border: 1px solid transparent;
+    border-radius: 19px;
+    padding: 8px 14px 8px 6px;
+    font-size: 13px;
+}}
+
+#globalHeaderSearch:hover {{
+    background: #E9E5DC;
+}}
+
+#globalHeaderSearch:focus {{
+    background: {COLORS['surface_elevated']};
+    border: 1.5px solid {COLORS['primary']};
+}}
+
+#globalHeaderSearch::placeholder {{
+    color: {COLORS['muted']};
+}}
+
+#headerUserName {{
+    background: transparent;
+    color: {COLORS['text']};
+    font-size: 13px;
+    font-weight: 600;
+}}
+
+#headerUserRole {{
+    background: transparent;
+    color: {COLORS['muted']};
+    font-size: 11px;
+}}
+
+QPushButton#profileAvatar {{
+    background: {COLORS['accent_soft']};
+    color: {COLORS['accent_text']};
+    border: 1px solid #EBD0C6;
+    border-radius: 20px;
+    padding: 0px;
+    font-size: 13px;
+    font-weight: 700;
+}}
+
+QPushButton#profileAvatar:hover {{
+    background: #F0D5CB;
+    border: 1px solid {COLORS['accent']};
+}}
+
+QPushButton#profileAvatar:pressed {{
+    background: #E6C4B8;
+}}
+
+/* =========================================================
+   MENU DE PERFIL
+   ========================================================= */
+QMenu#profileMenu {{
+    background: {COLORS['surface_elevated']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 12px;
+    padding: 8px;
+}}
+
+QMenu#profileMenu::item {{
+    color: {COLORS['text']};
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+}}
+
+QMenu#profileMenu::item:selected {{
+    background: {COLORS['primary_soft']};
+    color: {COLORS['primary']};
+}}
+
+QMenu#profileMenu::separator {{
+    height: 1px;
+    background: {COLORS['border']};
+    margin: 6px 8px;
+}}
+
+#profileMenuHeader {{
+    background: transparent;
+}}
+
+#profileMenuName {{
+    color: {COLORS['text']};
+    background: transparent;
+    font-size: 14px;
+    font-weight: 700;
+}}
+
+#profileMenuRole {{
+    color: {COLORS['primary']};
+    background: transparent;
+    font-size: 11px;
+    font-weight: 600;
+}}
+
+#profileMenuEmail {{
+    color: {COLORS['muted']};
+    background: transparent;
+    font-size: 11px;
+}}
+
+/* =========================================================
+   COMPONENTES DAS TELAS E LOGIN
+   ========================================================= */
+#loginCard {{
+    background: {COLORS['surface_elevated']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 18px;
+}}
+
+#loginBrand {{
+    background: transparent;
+    color: {COLORS['primary']};
+    font-size: 28px;
+    font-weight: 800;
+}}
+
+#loginAppName {{
+    background: transparent;
+    color: {COLORS['accent']};
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+}}
+
+#loginTitle {{
+    background: transparent;
+    color: {COLORS['text']};
+    font-size: 21px;
+    font-weight: 700;
+}}
+
+#loginSubtitle, #loginFooter {{
+    background: transparent;
+    color: {COLORS['muted']};
+    font-size: 12px;
+}}
+
+#loginNotice {{
+    background: {COLORS['primary_soft']};
+    color: {COLORS['primary']};
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+}}
+
+#loginFieldLabel {{
+    background: transparent;
+    color: {COLORS['text_secondary']};
+    font-size: 12px;
+    font-weight: 600;
+}}
+
+#loginError {{
+    background: {COLORS['danger_soft']};
+    color: {COLORS['danger']};
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+
+#pageTitle, #homeTitle, #title {{
+    background: transparent;
+    color: {COLORS['text']};
+    font-size: 25px;
+    font-weight: 700;
+}}
+
+#muted, #pagination {{
+    background: transparent;
+    color: {COLORS['muted']};
+    font-size: 12px;
+}}
+
 #filterTrigger {{
-background: white;
-color: #131B2E;
-border: 1px solid #E2E8F0;
+    background: {COLORS['surface']};
+    color: {COLORS['text']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 10px;
 }}
+
 #filterTrigger:hover {{
-background: #F2F3FF;
+    background: {COLORS['surface_subtle']};
 }}
-#pagination {{
-color: #64748B;
-font-size: 11px;
-padding: 4px;
-}}
-#homeTitle {{
-color: #131B2E;
-font-size: 27px;
-font-weight: 800;
-}}
+
 #homeFilters {{
-background: white;
-border: 1px solid #E2E8F0;
-border-radius: 9px;
+    background: {COLORS['surface']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 12px;
 }}
+
 #homeFilters QLabel {{
-color: #64748B;
-background: transparent;
-font-size: 11px;
+    color: {COLORS['muted']};
+    background: transparent;
+    font-size: 12px;
+    font-weight: 600;
 }}
+
 #homeFilters QPushButton {{
-background: transparent;
-color: #475569;
-border-radius: 14px;
-padding: 6px 12px;
-font-weight: normal;
+    background: transparent;
+    color: {COLORS['text_secondary']};
+    border-radius: 16px;
+    padding: 7px 14px;
+    font-weight: 500;
 }}
+
+#homeFilters QPushButton:hover {{
+    background: {COLORS['surface_subtle']};
+}}
+
 #homeFilters QPushButton:checked {{
-background: #E0E7FF;
-color: #1D4ED8;
-font-weight: bold;
+    background: {COLORS['primary_soft']};
+    color: {COLORS['primary']};
+    font-weight: 700;
 }}
+
 #homeKpi {{
-background: white;
-border: 1px solid #E2E8F0;
-border-radius: 10px;
+    background: {COLORS['surface']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 14px;
 }}
+
 #homeKpiLabel {{
-color: #64748B;
-background: transparent;
-font-size: 11px;
+    color: {COLORS['text_secondary']};
+    background: transparent;
+    font-size: 12px;
+    font-weight: 500;
 }}
+
 #homeKpiIcon {{
-min-width: 34px;
-max-width: 34px;
-min-height: 34px;
-max-height: 34px;
-border-radius: 9px;
-font-size: 18px;
-font-weight: bold;
-qproperty-alignment: AlignCenter;
+    min-width: 36px;
+    max-width: 36px;
+    min-height: 36px;
+    max-height: 36px;
+    border-radius: 10px;
+    font-size: 17px;
+    font-weight: 700;
+    qproperty-alignment: AlignCenter;
 }}
+
 #homeKpiChip {{
-background: #E0E7FF;
-color: #174EA6;
-border-radius: 10px;
-padding: 4px 7px;
-font-size: 10px;
+    background: {COLORS['primary_soft']};
+    color: {COLORS['primary']};
+    border-radius: 10px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
 }}
-#homeTable {{
-background: white;
-alternate-background-color: #FAFBFF;
-border: 1px solid #E2E8F0;
-border-radius: 9px;
-gridline-color: #EEF2F7;
+
+/* =========================================================
+   TABELAS E BARRAS DE ROLAGEM SUAVES
+   ========================================================= */
+QTableWidget, #homeTable {{
+    background: {COLORS['surface']};
+    alternate-background-color: {COLORS['background']};
+    border: 1px solid {COLORS['border']};
+    border-radius: 12px;
+    gridline-color: {COLORS['border']};
 }}
-#homeTable::item {{
-padding: 9px;
-color: #334155;
-}}
-#tableAction {{
-background: transparent;
-color: #174EA6;
-padding: 3px 5px;
-font-size: 14px;
-}}
-#tableAction:hover {{
-background: #EAEDFF;
-}}
-#title {{
-font-size: 28px;
-font-weight: bold;
-}}
-#muted {{
-color: {COLORS['muted']};
-}}
-#notice {{
-background: #FFF3BF;
-color: #8A5A00;
-border-radius: 8px;
-padding: 10px;
-}}
-#error {{
-color: {COLORS['danger']};
-}}
-#value {{
-color: {COLORS['primary']};
-font-weight: bold;
-}}
+
 QHeaderView::section {{
-background: #EEF2F7;
-border: none;
-padding: 8px;
-font-weight: bold;
+    background: {COLORS['surface_subtle']};
+    color: {COLORS['text_secondary']};
+    border: none;
+    padding: 10px 12px;
+    font-size: 12px;
+    font-weight: 700;
 }}
-QTableWidget {{
-background: white;
-border: 1px solid {COLORS['border']};
-border-radius: 8px;
-gridline-color: #EEF2F7;
+
+QScrollBar:vertical {{
+    background: transparent;
+    width: 10px;
+    margin: 4px 2px 4px 2px;
+}}
+
+QScrollBar::handle:vertical {{
+    background: #D5D0C5;
+    min-height: 28px;
+    border-radius: 3px;
+}}
+
+QScrollBar::handle:vertical:hover {{
+    background: {COLORS['muted']};
+}}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
+
+#notice {{
+    background: #FDF3E7;
+    color: #8A531B;
+    border: 1px solid #F3DEC2;
+    border-radius: 10px;
+    padding: 11px 14px;
+}}
+
+#error {{
+    color: {COLORS['danger']};
+}}
+
+#value {{
+    color: {COLORS['primary']};
+    font-weight: 700;
 }}
 """
