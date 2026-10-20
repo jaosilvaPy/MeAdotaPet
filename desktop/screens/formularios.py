@@ -1,7 +1,11 @@
 from datetime import datetime
 import json
+import re
+import unicodedata
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl, QUrlQuery
+from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -10,6 +14,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTextBrowser,
     QTableWidget,
     QTableWidgetItem,
@@ -664,6 +669,68 @@ class FormulariosPage(QWidget):
             1,
         )
 
+        cartao_section = QWidget()
+        cartao_layout = QVBoxLayout(cartao_section)
+        cartao_layout.setContentsMargins(0, 0, 0, 0)
+        cartao_layout.setSpacing(6)
+
+        cartao_title = QLabel("Cartão de vacinação")
+        cartao_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #172033;")
+        cartao_layout.addWidget(cartao_title)
+
+        cartao_links = self._get_cartao_vacinacao_links(respostas)
+        if not cartao_links:
+            cartao_layout.addWidget(QLabel("Nenhum cartão de vacinação anexado"))
+        else:
+            cartao_content = QHBoxLayout()
+            cartao_content.setSpacing(12)
+
+            preview = QLabel("Carregando imagem...")
+            preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            preview.setFixedSize(220, 120)
+            preview.setStyleSheet(
+                "background: #F5F7FA; border: 1px solid #E5E9F0; "
+                "border-radius: 8px; color: #64748B;"
+            )
+            cartao_content.addWidget(preview)
+
+            cartao_actions = QVBoxLayout()
+            abrir_arquivo = QPushButton("Abrir arquivo original")
+            abrir_arquivo.setObjectName("secondaryButton")
+            abrir_arquivo.clicked.connect(
+                lambda checked=False, url=QUrl(cartao_links[0]):
+                self._open_original_card(url)
+            )
+            cartao_actions.addWidget(abrir_arquivo)
+
+            ampliar = QPushButton("Ampliar imagem")
+            ampliar.setObjectName("secondaryButton")
+            ampliar.setEnabled(False)
+            cartao_actions.addWidget(ampliar)
+            cartao_actions.addStretch()
+            cartao_content.addLayout(cartao_actions)
+            cartao_content.addStretch()
+            cartao_layout.addLayout(cartao_content)
+
+            image_state = {"pixmap": None}
+            ampliar.clicked.connect(
+                lambda checked=False:
+                self._show_card_image(image_state["pixmap"])
+            )
+
+            manager = QNetworkAccessManager(janela)
+            manager.finished.connect(
+                lambda reply:
+                self._finish_card_preview(reply, preview, ampliar, image_state)
+            )
+            manager.get(
+                QNetworkRequest(
+                    self._card_preview_url(cartao_links[0])
+                )
+            )
+
+        layout.addWidget(cartao_section)
+
         botoes = QHBoxLayout()
         botoes.addStretch()
 
@@ -696,6 +763,144 @@ class FormulariosPage(QWidget):
             respostas = {}
 
         return respostas
+
+    @staticmethod
+    def _get_cartao_vacinacao_links(respostas):
+        for chave, valor in respostas.items():
+            chave_normalizada = unicodedata.normalize(
+                "NFKD", str(chave)
+            ).encode("ascii", "ignore").decode("ascii").lower()
+            chave_normalizada = re.sub(r"[^a-z0-9]", "", chave_normalizada)
+            if "cartao" not in chave_normalizada or "vacin" not in chave_normalizada:
+                continue
+
+            valores = valor if isinstance(valor, list) else [valor]
+            links = []
+            for resposta in valores:
+                if isinstance(resposta, dict):
+                    resposta = resposta.get("url") or resposta.get("link") or ""
+                for link in re.findall(
+                    r"https?://[^\s,;]+",
+                    str(resposta),
+                    re.IGNORECASE,
+                ):
+                    link = link.rstrip(").]}>'\"")
+                    url = QUrl(link)
+                    if (
+                        url.isValid()
+                        and url.scheme().lower() == "https"
+                        and url.host().lower()
+                        in {
+                            "drive.google.com",
+                            "www.drive.google.com",
+                            "docs.google.com",
+                        }
+                    ):
+                        links.append(url.toString())
+            if links:
+                return links
+
+        return []
+
+    @staticmethod
+    def _card_preview_url(card_url):
+        url = QUrl(card_url)
+        if url.host().lower() not in {"drive.google.com", "www.drive.google.com"}:
+            return url
+
+        query = QUrlQuery(url)
+        file_id = query.queryItemValue("id")
+        if not file_id:
+            path_parts = url.path().split("/")
+            if "d" in path_parts:
+                file_index = path_parts.index("d") + 1
+                if file_index < len(path_parts):
+                    file_id = path_parts[file_index]
+        if not file_id:
+            return url
+
+        download_url = QUrl("https://drive.google.com/uc")
+        download_query = QUrlQuery()
+        download_query.addQueryItem("export", "download")
+        download_query.addQueryItem("id", file_id)
+        download_url.setQuery(download_query)
+        return download_url
+
+    @staticmethod
+    def _finish_card_preview(reply, preview, ampliar, image_state):
+        if reply.error() != QNetworkReply.NetworkError.NoError:
+            preview.setText(
+                "Não foi possível exibir a imagem. "
+                "Use o arquivo original."
+            )
+            reply.deleteLater()
+            return
+
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(bytes(reply.readAll())):
+            preview.setText(
+                "O arquivo não pôde ser exibido como imagem. "
+                "Use o arquivo original."
+            )
+            reply.deleteLater()
+            return
+
+        image_state["pixmap"] = pixmap
+        preview.setText("")
+        preview.setPixmap(
+            pixmap.scaled(
+                preview.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        ampliar.setEnabled(True)
+        reply.deleteLater()
+
+    def _show_card_image(self, pixmap):
+        if pixmap is None:
+            return
+
+        janela = QDialog(self)
+        janela.setWindowTitle("Cartão de vacinação")
+        janela.resize(1000, 800)
+
+        layout = QVBoxLayout(janela)
+        visualizacao = QScrollArea()
+        visualizacao.setWidgetResizable(True)
+
+        imagem = QLabel()
+        fator = min(
+            2.0,
+            960 / pixmap.width(),
+            720 / pixmap.height(),
+        )
+        imagem.setPixmap(
+            pixmap.scaled(
+                max(1, round(pixmap.width() * fator)),
+                max(1, round(pixmap.height() * fator)),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        imagem.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        visualizacao.setWidget(imagem)
+        layout.addWidget(visualizacao)
+
+        fechar = QPushButton("Fechar")
+        fechar.setObjectName("secondaryButton")
+        fechar.clicked.connect(janela.accept)
+        layout.addWidget(fechar, alignment=Qt.AlignmentFlag.AlignRight)
+
+        janela.exec()
+
+    def _open_original_card(self, url):
+        if not QDesktopServices.openUrl(url):
+            QMessageBox.warning(
+                self,
+                "Cartão de vacinação",
+                "Não foi possível abrir o arquivo original no navegador.",
+            )
 
     def _montar_formulario_html(
         self,
