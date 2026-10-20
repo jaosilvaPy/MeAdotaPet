@@ -32,3 +32,5 @@ AGENTS.local.md
 
 .venv/
 .agent/
+.temp/
+supabase/.temp/
