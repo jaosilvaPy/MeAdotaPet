@@ -1,5 +1,5 @@
 import sys
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,15 +28,7 @@ from services.funcionarios_service import (
     solicitar_redefinicao_senha,
 )
 from services.supabase_client import MOCK_MODE, supabase
-
-COLORS = {
-    "primary": "#4263EB",
-    "background": "#F5F7FA",
-    "text": "#172033",
-    "muted": "#64748B",
-    "border": "#E5E9F0",
-    "danger": "#E03131",
-}
+from ui_styles import APP_STYLESHEET
 
 class Sidebar(QFrame):
     def __init__(self, on_navigate, on_logout, usuario=None):
@@ -45,6 +37,9 @@ class Sidebar(QFrame):
         self.setFixedWidth(256)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 10, 14, 14)
+        layout.setSpacing(5)
+        self.nav_buttons = {}
 
         logo = QLabel("Abrace\nMEADOTAPET")
         logo.setObjectName("sidebarLogo")
@@ -70,6 +65,10 @@ class Sidebar(QFrame):
         for key, label in entries:
             button = QPushButton(label)
             button.setObjectName("navButton")
+            button.setCheckable(True)
+            button.setAccessibleName(label.strip())
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.nav_buttons[key] = button
 
             button.clicked.connect(
                 lambda checked=False, target=key:
@@ -85,6 +84,10 @@ class Sidebar(QFrame):
         logout.clicked.connect(on_logout)
 
         layout.addWidget(logout)
+
+    def set_active_page(self, page):
+        for key, button in self.nav_buttons.items():
+            button.setChecked(key == page)
 
 
 class GlobalHeader(QFrame):
@@ -119,12 +122,14 @@ class GlobalHeader(QFrame):
         # =====================================================
 
         search = QLineEdit()
+        self.search = search
         search.setObjectName("globalHeaderSearch")
 
         search.setPlaceholderText(
             "Buscar adotante, pet ou protocolo..."
         )
-
+        search.setAccessibleName("Buscar nesta tela")
+        search.setClearButtonEnabled(True)
         search.setFixedWidth(300)
 
         row.addWidget(search)
@@ -762,11 +767,9 @@ class MainWindow(QMainWindow):
 
     def _show_login(self):
 
-        self.setCentralWidget(
-            LoginPage(
-                self._login_success
-            )
-        )
+        login_page = LoginPage(self._login_success)
+        login_page.setObjectName("loginPage")
+        self.setCentralWidget(login_page)
 
     def _login_success(
         self,
@@ -780,6 +783,7 @@ class MainWindow(QMainWindow):
     def _show_panel(self):
 
         root = QWidget()
+        root.setObjectName("appContent")
 
         layout = QHBoxLayout(root)
 
@@ -796,7 +800,7 @@ class MainWindow(QMainWindow):
 
         self.pages = {
             "inicio": DashboardHome(),
-            "formularios": FormulariosPage(),
+            "formularios": FormulariosPage(self.usuario),
             "adotantes": AdotantesPage(),
             "animais": AnimaisPage(),
         }
@@ -811,18 +815,23 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(
                 page
             )
+            page_search = getattr(page, "search", None)
+            if isinstance(page_search, QLineEdit):
+                page_search.textChanged.connect(
+                    lambda text, target=page:
+                    self._page_search_changed(target, text)
+                )
 
         # =================================================
         # BARRA LATERAL
         # =================================================
 
-        layout.addWidget(
-            Sidebar(
-                self._navigate,
-                self._logout,
-                self.usuario,
-            )
+        self.sidebar = Sidebar(
+            self._navigate,
+            self._logout,
+            self.usuario,
         )
+        layout.addWidget(self.sidebar)
 
         # =================================================
         # CONTEÚDO PRINCIPAL
@@ -843,11 +852,11 @@ class MainWindow(QMainWindow):
 
         content_layout.setSpacing(0)
 
-        content_layout.addWidget(
-            GlobalHeader(
-                self.usuario
-            )
+        self.global_header = GlobalHeader(self.usuario)
+        self.global_header.search.textChanged.connect(
+            self._header_search_changed
         )
+        content_layout.addWidget(self.global_header)
 
         content_layout.addWidget(
             self.stack,
@@ -882,9 +891,43 @@ class MainWindow(QMainWindow):
                 self.pages["admin"].carregar_funcionarios()
 
         if page in self.pages:
+            self.sidebar.set_active_page(page)
+            page_widget = self.pages[page]
+            self.stack.setCurrentWidget(page_widget)
+            self._sync_header_search(page_widget)
 
-            self.stack.setCurrentWidget(
-                self.pages[page]
+    def _header_search_changed(self, text):
+        page = self.stack.currentWidget()
+        page_search = getattr(page, "search", None)
+        if isinstance(page_search, QLineEdit):
+            if page_search.text() != text:
+                page_search.setText(text)
+            return
+
+        set_global_search = getattr(page, "set_global_search", None)
+        if callable(set_global_search):
+            set_global_search(text)
+
+    def _page_search_changed(self, page, text):
+        if (
+            page is self.stack.currentWidget()
+            and self.global_header.search.text() != text
+        ):
+            self.global_header.search.setText(text)
+
+    def _sync_header_search(self, page):
+        page_search = getattr(page, "search", None)
+        if isinstance(page_search, QLineEdit):
+            value = page_search.text()
+            placeholder = page_search.placeholderText()
+        else:
+            value = getattr(page, "global_search_text", "")
+            placeholder = "Buscar animal por nome, espécie ou informação..."
+
+        with QSignalBlocker(self.global_header.search):
+            self.global_header.search.setText(value)
+            self.global_header.search.setPlaceholderText(
+                placeholder or "Buscar nesta tela..."
             )
 
     def _logout(self):
@@ -915,255 +958,10 @@ def run():
         )
     )
 
-    app.setStyleSheet(
-        STYLESHEET
-    )
+    app.setStyleSheet(APP_STYLESHEET)
 
     window = MainWindow()
 
     window.show()
 
     return app.exec()
-
-
-STYLESHEET = f"""
-QWidget {{
-background: {COLORS['background']};
-color: {COLORS['text']};
-font-family: "Segoe UI";
-font-size: 13px;
-}}
-QMainWindow {{
-background: {COLORS['background']};
-}}
-QDialog,
-QMessageBox {{
-background: #FFFFFF;
-color: #172033;
-}}
-QDialog QLabel,
-QMessageBox QLabel {{
-background: transparent;
-color: #172033;
-}}
-QLineEdit,
-QComboBox {{
-background: white;
-color: #172033;
-border: 1px solid {COLORS['border']};
-border-radius: 7px;
-padding: 9px;
-}}
-QPushButton {{
-background: {COLORS['primary']};
-color: white;
-border: none;
-border-radius: 7px;
-padding: 10px 16px;
-font-weight: bold;
-}}
-QPushButton:hover {{
-background: #3154D6;
-}}
-#sidebar {{
-background: #FFFFFF;
-border-right: 1px solid #E8EBF2;
-}}
-#sidebarSection {{
-color: #727782;
-font-size: 10px;
-font-weight: bold;
-padding: 14px 10px 4px;
-}}
-#globalHeader {{
-background: #1E5AA0;
-min-height: 64px;
-}}
-#globalHeaderTitle,
-#globalHeader > QLabel {{
-background: transparent;
-color: white;
-}}
-#globalHeaderTitle {{
-font-size: 17px;
-font-weight: bold;
-}}
-#globalHeaderSearch {{
-background: #004280;
-color: white;
-border: none;
-border-radius: 9px;
-padding: 9px 12px;
-}}
-#globalHeaderSearch::placeholder {{
-color: #DCE8FF;
-}}
-#sidebarLogo {{
-color: #004280;
-font-size: 18px;
-font-weight: bold;
-padding: 18px 10px;
-}}
-#navButton,
-#logoutButton {{
-background: transparent;
-color: #424751;
-text-align: left;
-border-radius: 9px;
-padding: 9px 12px;
-}}
-#navButton:hover {{
-background: #EAEDFF;
-color: #131B2E;
-}}
-#logoutButton {{
-color: #BA1A1A;
-}}
-#pageTitle {{
-font-size: 25px;
-font-weight: bold;
-padding-top: 18px;
-}}
-#secondaryButton {{
-background: white;
-color: {COLORS['primary']};
-border: 1px solid #C7D2FE;
-}}
-#secondaryButton:hover {{
-background: #EEF2FF;
-}}
-#primaryButton {{
-background: #4263EB;
-color: white;
-}}
-#primaryButton:hover {{
-background: #3154D6;
-}}
-#newButton {{
-background: #0EA5E9;
-color: white;
-border-radius: 7px;
-}}
-#newButton:hover {{
-background: #0284C7;
-}}
-#filterTrigger {{
-background: white;
-color: #131B2E;
-border: 1px solid #E2E8F0;
-}}
-#filterTrigger:hover {{
-background: #F2F3FF;
-}}
-#pagination {{
-color: #64748B;
-font-size: 11px;
-padding: 4px;
-}}
-#homeTitle {{
-color: #131B2E;
-font-size: 27px;
-font-weight: 800;
-}}
-#homeFilters {{
-background: white;
-border: 1px solid #E2E8F0;
-border-radius: 9px;
-}}
-#homeFilters QLabel {{
-color: #64748B;
-background: transparent;
-font-size: 11px;
-}}
-#homeFilters QPushButton {{
-background: transparent;
-color: #475569;
-border-radius: 14px;
-padding: 6px 12px;
-font-weight: normal;
-}}
-#homeFilters QPushButton:checked {{
-background: #E0E7FF;
-color: #1D4ED8;
-font-weight: bold;
-}}
-#homeKpi {{
-background: white;
-border: 1px solid #E2E8F0;
-border-radius: 10px;
-}}
-#homeKpiLabel {{
-color: #64748B;
-background: transparent;
-font-size: 11px;
-}}
-#homeKpiIcon {{
-min-width: 34px;
-max-width: 34px;
-min-height: 34px;
-max-height: 34px;
-border-radius: 9px;
-font-size: 18px;
-font-weight: bold;
-qproperty-alignment: AlignCenter;
-}}
-#homeKpiChip {{
-background: #E0E7FF;
-color: #174EA6;
-border-radius: 10px;
-padding: 4px 7px;
-font-size: 10px;
-}}
-#homeTable {{
-background: white;
-alternate-background-color: #FAFBFF;
-border: 1px solid #E2E8F0;
-border-radius: 9px;
-gridline-color: #EEF2F7;
-}}
-#homeTable::item {{
-padding: 9px;
-color: #334155;
-}}
-#tableAction {{
-background: transparent;
-color: #174EA6;
-padding: 3px 5px;
-font-size: 14px;
-}}
-#tableAction:hover {{
-background: #EAEDFF;
-}}
-#title {{
-font-size: 28px;
-font-weight: bold;
-}}
-#muted {{
-color: {COLORS['muted']};
-}}
-#notice {{
-background: #FFF3BF;
-color: #8A5A00;
-border-radius: 8px;
-padding: 10px;
-}}
-#error {{
-color: {COLORS['danger']};
-}}
-#value {{
-color: {COLORS['primary']};
-font-weight: bold;
-}}
-QHeaderView::section {{
-background: #EEF2F7;
-border: none;
-padding: 8px;
-font-weight: bold;
-}}
-QTableWidget {{
-background: white;
-border: 1px solid {COLORS['border']};
-border-radius: 8px;
-gridline-color: #EEF2F7;
-}}
-"""

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 from services.interessados_service import listar_interessados
 from services.whatsapp import build_whatsapp_url
+from ui_styles import create_action_button
 
 
 class DashboardHome(QWidget):
@@ -486,33 +487,50 @@ class DashboardHome(QWidget):
         footer = QHBoxLayout()
         footer.setSpacing(8)
         
-        acoes = [
-            ("👁️", "#F3F4F6", "#374151", lambda checked=False, tgt=item: show_view_record_dialog(self, tgt)),
-            ("💬", "#DCFCE7", "#15803D", lambda checked=False, tgt=item: self._send_message(tgt)),
-            ("✏️", "#FEF3C7", "#D97706", lambda checked=False, tgt=item: self._edit_record(tgt)),
-            ("📅", "#FEE2E2", "#DC2626", lambda checked=False, tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
+        actions = [
+            (
+                "view",
+                "Visualizar formulário",
+                "#4263EB",
+                lambda checked=False, target=item:
+                show_view_record_dialog(self, target),
+            ),
+            (
+                "whatsapp",
+                "Abrir conversa no WhatsApp Web",
+                "#15803D",
+                lambda checked=False, target=item:
+                self._send_message(target),
+            ),
+            (
+                "edit",
+                "Editar ficha do adotante",
+                "#B45309",
+                lambda checked=False, target=item:
+                self._edit_record(target),
+            ),
+            (
+                "calendar",
+                "Agendar entrevista",
+                "#B91C1C",
+                lambda checked=False, target=item:
+                show_schedule_interview_dialog(
+                    self, target, self.load_data
+                ),
+            ),
         ]
-        
-        for icon, bg, color, callback in acoes:
-            btn = QPushButton(icon)
-            btn.setFixedSize(40, 40)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            if icon == "💬":
-                btn.setToolTip("Abrir conversa no WhatsApp Web")
-            elif icon == "✏️":
-                btn.setToolTip("Editar ficha do adotante")
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: {bg}; 
-                    color: {color}; 
-                    border-radius: 8px; 
-                    border: none; 
-                    font-size: 18px; 
-                    padding: 0px;
-                }}
-            """)
-            btn.clicked.connect(callback)
-            footer.addWidget(btn)
+
+        for icon, tooltip, accent, callback in actions:
+            button = create_action_button(
+                card,
+                icon,
+                tooltip,
+                callback,
+                description=f"{tooltip} para {nome}",
+                accent=accent,
+                size=38,
+            )
+            footer.addWidget(button)
             
         footer.addStretch()
         card_layout.addLayout(footer)

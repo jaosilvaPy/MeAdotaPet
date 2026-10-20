@@ -1,14 +1,16 @@
 from datetime import datetime
 import json
+import logging
 import re
 import unicodedata
 
-from PySide6.QtCore import Qt, QUrl, QUrlQuery
+from PySide6.QtCore import QDate, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
+    QDateEdit,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -22,13 +24,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from services.interessados_service import listar_interessados
+from services.interessados_service import (
+    atualizar_status_interessado,
+    listar_interessados,
+)
+from ui_styles import configure_table, create_action_button
+
+logger = logging.getLogger(__name__)
 
 class FormulariosPage(QWidget):
 
-    def __init__(self):
+    def __init__(self, usuario=None):
         super().__init__()
 
+        self.usuario = usuario or {}
         self.data = []
         self.selected_status = "todos"
 
@@ -37,6 +46,7 @@ class FormulariosPage(QWidget):
         self.layout.setSpacing(14)
 
         self._build_heading()
+        self._build_error_message()
         self._build_kpis()
         self._build_filters()
         self._build_table()
@@ -71,6 +81,13 @@ class FormulariosPage(QWidget):
 
         self.layout.addLayout(heading)
 
+    def _build_error_message(self):
+        self.error_message = QLabel()
+        self.error_message.setObjectName("error")
+        self.error_message.setWordWrap(True)
+        self.error_message.hide()
+        self.layout.addWidget(self.error_message)
+
     def _build_kpis(self):
         container = QHBoxLayout()
         container.setSpacing(12)
@@ -79,24 +96,32 @@ class FormulariosPage(QWidget):
             "Total de formulários",
             "0",
             "Recebidos",
+            "#1D4ED8",
+            "#EFF6FF",
         )
 
         self.kpi_novos = self._create_kpi(
             "Novos formulários",
             "0",
             "Recentes",
+            "#0F766E",
+            "#ECFDF5",
         )
 
         self.kpi_analise = self._create_kpi(
             "Em análise",
             "0",
             "Aguardando avaliação",
+            "#B45309",
+            "#FFFBEB",
         )
 
         self.kpi_aprovados = self._create_kpi(
             "Aprovados",
-            "2",
+            "0",
             "Formulários aprovados",
+            "#15803D",
+            "#F0FDF4",
         )
 
         container.addWidget(self.kpi_total)
@@ -107,9 +132,16 @@ class FormulariosPage(QWidget):
         self.layout.addLayout(container)
 
     @staticmethod
-    def _create_kpi(label, value, badge):
+    def _create_kpi(label, value, badge, accent, accent_background):
         card = QWidget()
         card.setObjectName("homeKpi")
+        card.setStyleSheet(
+            "QWidget#homeKpi {"
+            "background: #FFFFFF;"
+            "border: 1px solid #E2E8F0;"
+            "border-radius: 10px;"
+            "}"
+        )
 
         layout = QVBoxLayout(card)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -125,6 +157,10 @@ class FormulariosPage(QWidget):
 
         chip = QLabel(badge)
         chip.setObjectName("homeKpiChip")
+        chip.setStyleSheet(
+            f"color: {accent}; background: {accent_background}; "
+            "border-radius: 9px; padding: 4px 8px; font-size: 10px;"
+        )
 
         top.addWidget(chip)
 
@@ -132,6 +168,9 @@ class FormulariosPage(QWidget):
 
         value_label = QLabel(value)
         value_label.setObjectName("value")
+        value_label.setStyleSheet(
+            f"color: {accent}; font-size: 30px; font-weight: 700;"
+        )
 
         layout.addWidget(value_label)
 
@@ -141,9 +180,13 @@ class FormulariosPage(QWidget):
         filters = QWidget()
         filters.setObjectName("homeFilters")
 
-        layout = QHBoxLayout(filters)
-        layout.setContentsMargins(12, 10, 12, 10)
+        filters_layout = QVBoxLayout(filters)
+        filters_layout.setContentsMargins(12, 10, 12, 10)
+        filters_layout.setSpacing(8)
+
+        layout = QHBoxLayout()
         layout.setSpacing(8)
+        filters_layout.addLayout(layout)
 
         status_label = QLabel("Status:")
         layout.addWidget(status_label)
@@ -175,15 +218,70 @@ class FormulariosPage(QWidget):
         self.search.setPlaceholderText(
             "Buscar por nome, e-mail, protocolo ou animal..."
         )
-        self.search.setFixedWidth(330)
+        self.search.setMinimumWidth(220)
+        self.search.setAccessibleName("Buscar formulários")
+        self.search.setClearButtonEnabled(True)
 
         self.search.textChanged.connect(self._filter)
 
         layout.addWidget(self.search)
 
+        self.clear_filters_button = QPushButton("Limpar filtros")
+        self.clear_filters_button.setObjectName("secondaryButton")
+        self.clear_filters_button.setAccessibleName("Limpar pesquisa e filtros")
+        self.clear_filters_button.clicked.connect(self._clear_filters)
+        layout.addWidget(self.clear_filters_button)
+
+        period_layout = QHBoxLayout()
+        period_layout.setSpacing(8)
+        period_label = QLabel("Período de envio:")
+        period_layout.addWidget(period_label)
+
+        self.period_start_check = QCheckBox("De")
+        self.period_start_check.toggled.connect(self._toggle_start_date)
+        period_layout.addWidget(self.period_start_check)
+
+        self.period_start = QDateEdit()
+        self.period_start.setCalendarPopup(True)
+        self.period_start.setDisplayFormat("dd/MM/yyyy")
+        self.period_start.setDate(QDate.currentDate())
+        self.period_start.setEnabled(False)
+        self.period_start.setAccessibleName("Data inicial do período")
+        self.period_start.dateChanged.connect(self._filter)
+        period_layout.addWidget(self.period_start)
+
+        self.period_end_check = QCheckBox("Até")
+        self.period_end_check.toggled.connect(self._toggle_end_date)
+        period_layout.addWidget(self.period_end_check)
+
+        self.period_end = QDateEdit()
+        self.period_end.setCalendarPopup(True)
+        self.period_end.setDisplayFormat("dd/MM/yyyy")
+        self.period_end.setDate(QDate.currentDate())
+        self.period_end.setEnabled(False)
+        self.period_end.setAccessibleName("Data final do período")
+        self.period_end.dateChanged.connect(self._filter)
+        period_layout.addWidget(self.period_end)
+        period_layout.addStretch()
+        filters_layout.addLayout(period_layout)
+
         self.layout.addWidget(filters)
 
         self.status_buttons["todos"].setChecked(True)
+
+    def _toggle_start_date(self, enabled):
+        self.period_start.setEnabled(enabled)
+        self._filter()
+
+    def _toggle_end_date(self, enabled):
+        self.period_end.setEnabled(enabled)
+        self._filter()
+
+    def _clear_filters(self):
+        self._set_status("todos")
+        self.search.clear()
+        self.period_start_check.setChecked(False)
+        self.period_end_check.setChecked(False)
 
     def _build_table(self):
         self.table = QTableWidget(0, 7)
@@ -204,13 +302,7 @@ class FormulariosPage(QWidget):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
 
-        self.table.setAlternatingRowColors(True)
-        self.table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-        self.table.setWordWrap(True)
-
-        self.table.verticalHeader().setDefaultSectionSize(58)
+        configure_table(self.table, row_height=64)
 
         widths = [
             34,
@@ -241,8 +333,15 @@ class FormulariosPage(QWidget):
         try:
             self.data = listar_interessados() or []
         except Exception:
-            self.data = []
+            logger.exception("Falha ao carregar formulários recebidos.")
+            self.error_message.setText(
+                "Não foi possível carregar os formulários. "
+                "Verifique a conexão e as permissões e tente novamente."
+            )
+            self.error_message.show()
+            return
 
+        self.error_message.hide()
         self._render_kpis()
         self._render_table()
 
@@ -253,18 +352,9 @@ class FormulariosPage(QWidget):
         novos = 0
 
         for item in self.data:
-            value = item.get("created_at")
-
-            try:
-                date = datetime.fromisoformat(
-                    str(value).replace("Z", "+00:00")
-                ).date()
-
-                if date == hoje:
-                    novos += 1
-
-            except (ValueError, TypeError):
-                pass
+            sent_at = self._parse_submission_date(item.get("created_at"))
+            if sent_at == hoje:
+                novos += 1
 
         em_analise = sum(
             item.get("status") == "em_analise"
@@ -302,11 +392,19 @@ class FormulariosPage(QWidget):
         for row, item in enumerate(self.data):
 
             checkbox = QCheckBox()
+            checkbox.setAccessibleName(
+                f"Selecionar formulário {item.get('protocolo') or item.get('id') or ''}"
+            )
+            checkbox_cell = QWidget()
+            checkbox_layout = QHBoxLayout(checkbox_cell)
+            checkbox_layout.setContentsMargins(0, 0, 0, 0)
+            checkbox_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            checkbox_layout.addWidget(checkbox)
 
             self.table.setCellWidget(
                 row,
                 0,
-                checkbox,
+                checkbox_cell,
             )
 
             self.table.setCellWidget(
@@ -322,8 +420,8 @@ class FormulariosPage(QWidget):
             )
 
             animal = QLabel(
-                f"{item.get('animal_interesse', 'Não informado')}\n"
-                f"{item.get('animal_detalhes', 'Perfil não informado')}"
+                f"{self._format_answer(item.get('animal_interesse'))}\n"
+                f"{self._format_answer(item.get('animal_detalhes'))}"
             )
 
             animal.setObjectName("muted")
@@ -342,6 +440,10 @@ class FormulariosPage(QWidget):
                         item.get("created_at")
                     )
                 ),
+            )
+            self.table.item(row, 4).setTextAlignment(
+                Qt.AlignmentFlag.AlignCenter
+                | Qt.AlignmentFlag.AlignVCenter
             )
 
             self.table.setCellWidget(
@@ -403,12 +505,7 @@ class FormulariosPage(QWidget):
         layout.setContentsMargins(6, 3, 6, 3)
         layout.setSpacing(10)
 
-        name = str(
-            item.get(
-                "nome",
-                "Adotante",
-            )
-        )
+        name = FormulariosPage._format_answer(item.get("nome"))
 
         avatar = QLabel(
             name[:1].upper()
@@ -441,12 +538,7 @@ class FormulariosPage(QWidget):
         )
 
         email = QLabel(
-            str(
-                item.get(
-                    "email",
-                    "E-mail não informado",
-                )
-            )
+            FormulariosPage._format_answer(item.get("email"))
         )
 
         email.setStyleSheet(
@@ -462,9 +554,7 @@ class FormulariosPage(QWidget):
 
     @staticmethod
     def _status_badge(status):
-        status = str(
-            status or "não informado"
-        )
+        status = str(status or "não informado").strip().lower()
 
         text = {
             "aprovado": "Aprovado",
@@ -480,16 +570,16 @@ class FormulariosPage(QWidget):
 
         colors = {
             "aprovado": (
-                "#00665C",
-                "#89F5E7",
+                "#166534",
+                "#DCFCE7",
             ),
             "em_analise": (
-                "#174EA6",
-                "#DCE8FF",
+                "#1D4ED8",
+                "#DBEAFE",
             ),
             "recusado": (
-                "#BA1A1A",
-                "#FFDAD6",
+                "#B91C1C",
+                "#FEE2E2",
             ),
         }
 
@@ -523,55 +613,91 @@ class FormulariosPage(QWidget):
         cell = QWidget()
 
         layout = QHBoxLayout(cell)
-        layout.setContentsMargins(
-            2,
-            2,
-            2,
-            2,
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(6)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        status = str(item.get("status") or "").strip().lower()
+        can_change_status = status == "em_analise"
+        actions = []
+
+        if self._can_view_details():
+            actions.append(
+                (
+                    "view",
+                    "Visualizar formulário",
+                    lambda checked=False, target=item: self._view_form(target),
+                    True,
+                )
+            )
+
+        actions.extend(
+            [
+                (
+                    "approve",
+                    "Aprovar formulário",
+                    lambda checked=False, target=item: self._approve_form(target),
+                    can_change_status,
+                ),
+                (
+                    "reject",
+                    "Recusar formulário",
+                    lambda checked=False, target=item: self._reject_form(target),
+                    can_change_status,
+                ),
+            ]
         )
-        layout.setSpacing(3)
 
-        actions = [
-            (
-                "👁️",
-                "Visualizar formulário",
-                lambda checked=False, target=item:
-                self._view_form(target),
-            ),
-            (
-                "✅",
-                "Aprovar formulário",
-                lambda checked=False, target=item:
-                self._approve_form(target),
-            ),
-            (
-                "❌",
-                "Recusar formulário",
-                lambda checked=False, target=item:
-                self._reject_form(target),
-            ),
-        ]
-
-        for icon, tooltip, callback in actions:
-            button = QPushButton(icon)
-
-            button.setToolTip(tooltip)
-            button.setObjectName("tableAction")
-
-            button.clicked.connect(callback)
-
+        for icon, tooltip, callback, enabled in actions:
+            button = create_action_button(
+                cell,
+                icon,
+                tooltip,
+                callback,
+                description=(
+                    tooltip
+                    if enabled
+                    else f"{tooltip}. Disponível apenas para formulários em análise."
+                ),
+                accent="#15803D" if icon == "approve" else (
+                    "#B91C1C" if icon == "reject" else None
+                ),
+                enabled=enabled,
+            )
             layout.addWidget(button)
 
         return cell
 
+    def _can_view_details(self):
+        role = str(self.usuario.get("role") or "").strip().lower()
+        return role in {"admin", "atendente"}
+
     def _view_form(self, item):
+        if not self._can_view_details():
+            QMessageBox.warning(
+                self,
+                "Acesso restrito",
+                "A visualização de formulários está disponível para "
+                "Administradores e Atendentes.",
+            )
+            return
+
         respostas = self._get_respostas(item)
+        for campo in (
+            "nome",
+            "email",
+            "telefone",
+            "animal_interesse",
+            "animal_detalhes",
+        ):
+            if item.get(campo) not in (None, ""):
+                respostas.setdefault(campo, item[campo])
 
         janela = QDialog(self)
 
         janela.setWindowTitle(
             "Visualizar formulário - "
-            f"{item.get('nome', 'Adotante')}"
+            f"{self._format_answer(item.get('nome'))}"
         )
 
         janela.resize(900, 720)
@@ -587,12 +713,7 @@ class FormulariosPage(QWidget):
         header_layout.setContentsMargins(0, 0, 0, 0)
 
         title = QLabel(
-            str(
-                item.get(
-                    "nome",
-                    "Adotante",
-                )
-            )
+            self._format_answer(item.get("nome"))
         )
 
         title.setStyleSheet(
@@ -605,29 +726,18 @@ class FormulariosPage(QWidget):
 
         header_layout.addWidget(title)
 
-        protocolo = item.get(
-            "protocolo",
-            item.get(
-                "id",
-                "-",
-            ),
-        )
+        protocolo = item.get("protocolo") or item.get("id")
 
-        status = str(
-            item.get(
-                "status",
-                "não informado",
-            )
+        raw_status = item.get("status")
+        status = (
+            str(raw_status).replace("_", " ").title()
+            if raw_status
+            else None
         )
-
-        status = status.replace(
-            "_",
-            " ",
-        ).title()
 
         info = QLabel(
-            f"Protocolo: #{protocolo}    |    "
-            f"Status: {status}"
+            f"Protocolo: #{self._format_answer(protocolo)}    |    "
+            f"Status: {self._format_answer(status)}"
         )
 
         info.setStyleSheet(
@@ -641,8 +751,8 @@ class FormulariosPage(QWidget):
         layout.addWidget(header)
 
         navegador = QTextBrowser()
-
-        navegador.setOpenExternalLinks(True)
+        navegador.setOpenExternalLinks(False)
+        navegador.setOpenLinks(False)
 
         navegador.setStyleSheet(
             """
@@ -674,18 +784,39 @@ class FormulariosPage(QWidget):
         cartao_layout.setContentsMargins(0, 0, 0, 0)
         cartao_layout.setSpacing(6)
 
-        cartao_title = QLabel("Cartão de vacinação")
-        cartao_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #172033;")
+        cartao_title = QLabel("10. Documentos e anexos")
+        cartao_title.setStyleSheet(
+            "font-size: 17px; font-weight: 700; color: #1E5AA0;"
+        )
         cartao_layout.addWidget(cartao_title)
+
+        cartao_subtitle = QLabel("Cartão de vacinação")
+        cartao_subtitle.setStyleSheet(
+            "font-size: 13px; font-weight: 600; color: #172033;"
+        )
+        cartao_layout.addWidget(cartao_subtitle)
 
         cartao_links = self._get_cartao_vacinacao_links(respostas)
         if not cartao_links:
-            cartao_layout.addWidget(QLabel("Nenhum cartão de vacinação anexado"))
+            cartao_message = (
+                "O Forms registrou uma resposta para o cartão, mas não há "
+                "uma URL HTTPS autorizada associada ao anexo. A integração "
+                "atual não converte IDs de upload do Forms em arquivos "
+                "privados acessíveis pelo aplicativo."
+                if self._has_cartao_vacinacao(respostas)
+                else "Não informado: nenhum cartão de vacinação foi "
+                "identificado nas respostas recebidas."
+            )
+            unavailable = QLabel(cartao_message)
+            unavailable.setWordWrap(True)
+            unavailable.setObjectName("muted")
+            cartao_layout.addWidget(unavailable)
         else:
             cartao_content = QHBoxLayout()
             cartao_content.setSpacing(12)
 
             preview = QLabel("Carregando imagem...")
+            preview.setAccessibleName("Prévia do cartão de vacinação")
             preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
             preview.setFixedSize(220, 120)
             preview.setStyleSheet(
@@ -723,11 +854,9 @@ class FormulariosPage(QWidget):
                 lambda reply:
                 self._finish_card_preview(reply, preview, ampliar, image_state)
             )
-            manager.get(
-                QNetworkRequest(
-                    self._card_preview_url(cartao_links[0])
-                )
-            )
+            request = QNetworkRequest(QUrl(cartao_links[0]))
+            request.setTransferTimeout(15000)
+            manager.get(request)
 
         layout.addWidget(cartao_section)
 
@@ -803,35 +932,34 @@ class FormulariosPage(QWidget):
         return []
 
     @staticmethod
-    def _card_preview_url(card_url):
-        url = QUrl(card_url)
-        if url.host().lower() not in {"drive.google.com", "www.drive.google.com"}:
-            return url
-
-        query = QUrlQuery(url)
-        file_id = query.queryItemValue("id")
-        if not file_id:
-            path_parts = url.path().split("/")
-            if "d" in path_parts:
-                file_index = path_parts.index("d") + 1
-                if file_index < len(path_parts):
-                    file_id = path_parts[file_index]
-        if not file_id:
-            return url
-
-        download_url = QUrl("https://drive.google.com/uc")
-        download_query = QUrlQuery()
-        download_query.addQueryItem("export", "download")
-        download_query.addQueryItem("id", file_id)
-        download_url.setQuery(download_query)
-        return download_url
+    def _has_cartao_vacinacao(respostas):
+        for chave, valor in respostas.items():
+            if FormulariosPage._is_cartao_vacinacao_key(chave):
+                if isinstance(valor, (list, dict)):
+                    return any(
+                        str(resposta).strip()
+                        for resposta in (
+                            valor.values()
+                            if isinstance(valor, dict)
+                            else valor
+                        )
+                        if resposta is not None
+                    )
+                return valor is not None and bool(str(valor).strip())
+        return False
 
     @staticmethod
     def _finish_card_preview(reply, preview, ampliar, image_state):
-        if reply.error() != QNetworkReply.NetworkError.NoError:
+        status_code = reply.attribute(
+            QNetworkRequest.Attribute.HttpStatusCodeAttribute
+        )
+        if (
+            reply.error() != QNetworkReply.NetworkError.NoError
+            or (status_code is not None and status_code >= 400)
+        ):
             preview.setText(
-                "Não foi possível exibir a imagem. "
-                "Use o arquivo original."
+                "O arquivo não está acessível para esta sessão. "
+                "Verifique o compartilhamento no Google Drive."
             )
             reply.deleteLater()
             return
@@ -1003,6 +1131,23 @@ class FormulariosPage(QWidget):
                         ],
                     ),
                     (
+                        "O animal viverá preso/amarrado ou restrito exclusivamente a um canil?",
+                        [
+                            "animal_vivera_preso",
+                            "animal_preso",
+                            "restrito_a_canil",
+                            "O animal viverá preso/amarrado ou restrito exclusivamente a um canil?",
+                        ],
+                    ),
+                    (
+                        "Onde o animal vai dormir?",
+                        [
+                            "onde_animal_dormir",
+                            "onde_vai_dormir",
+                            "Onde o animal vai dormir?",
+                        ],
+                    ),
+                    (
                         "Sua residência é segura contra fuga do animal?",
                         [
                             "residencia_segura",
@@ -1103,6 +1248,14 @@ class FormulariosPage(QWidget):
                             "transporte_emergencia",
                         ],
                     ),
+                    (
+                        "Como serão os passeios do animal?",
+                        [
+                            "passeios_animal",
+                            "como_serao_os_passeios",
+                            "Como serão os passeios do animal?",
+                        ],
+                    ),
                 ],
             ),
             (
@@ -1120,10 +1273,22 @@ class FormulariosPage(QWidget):
                     (
                         "Já viu um animal específico nas redes sociais que te interessou?",
                         [
+                            "Já viu um animal específico nas redes sociais que te interessou? Qual?",
                             "animal_especifico",
-                            "animal_interesse",
                             "animal_redes_sociais",
                             "animal_especifico_interesse",
+                        ],
+                    ),
+                    (
+                        "Animal de interesse",
+                        [
+                            "animal_interesse",
+                        ],
+                    ),
+                    (
+                        "Detalhes do animal de interesse",
+                        [
+                            "animal_detalhes",
                         ],
                     ),
                     (
@@ -1181,6 +1346,30 @@ class FormulariosPage(QWidget):
                             "comportamento_do_animal",
                         ],
                     ),
+                    (
+                        "Qual seria sua reação caso o animal tivesse um comportamento inesperado?",
+                        [
+                            "reacao_comportamento_inesperado",
+                            "reacao_animal_comportamento",
+                            "Qual seria sua reação caso o animal tivesse um comportamento inesperado (ex: destruísse um objeto, sujasse a casa, latisse/miasse muito)?",
+                        ],
+                    ),
+                    (
+                        "Se o animal precisasse de um tratamento veterinário de custo alto, o que você faria?",
+                        [
+                            "tratamento_veterinario_custo_alto",
+                            "tratamento_custo_alto",
+                            "Se o animal precisasse de um tratamento veterinário de custo alto (ex: cirurgia, doença crônica), o que você faria?",
+                        ],
+                    ),
+                    (
+                        "Se o animal fosse diagnosticado com uma doença grave e de tratamento longo, o que você faria?",
+                        [
+                            "doenca_grave_tratamento_longo",
+                            "doenca_grave",
+                            "Se o animal fosse diagnosticado com uma doença grave e de tratamento longo (ex: Leishmaniose/Calazar, Cinomose), o que você faria?",
+                        ],
+                    ),
                 ],
             ),
             (
@@ -1194,6 +1383,7 @@ class FormulariosPage(QWidget):
                             "consentimento",
                             "aceite_lgpd",
                             "autorizacao_lgpd",
+                            "Declaro que tenho conhecimento sobre as condições da minha residência informadas acima (incluindo telas de proteção) e autorizo o tratamento dos meus dados pessoais e das respostas deste formulário para fins de análise de adoção, conforme a LGPD.",
                         ],
                     ),
                 ],
@@ -1261,36 +1451,20 @@ class FormulariosPage(QWidget):
 
         html.append(
             "<b>Adotante:</b> "
-            + self._html_escape(
-                item.get(
-                    "nome",
-                    "Não informado",
-                )
-            )
+            + self._html_escape(self._format_answer(item.get("nome")))
             + "<br>"
         )
 
         html.append(
             "<b>E-mail:</b> "
-            + self._html_escape(
-                item.get(
-                    "email",
-                    "Não informado",
-                )
-            )
+            + self._html_escape(self._format_answer(item.get("email")))
             + "<br>"
         )
 
         html.append(
             "<b>Protocolo:</b> "
             + self._html_escape(
-                item.get(
-                    "protocolo",
-                    item.get(
-                        "id",
-                        "-",
-                    ),
-                )
+                self._format_answer(item.get("protocolo") or item.get("id"))
             )
             + "<br>"
         )
@@ -1306,6 +1480,8 @@ class FormulariosPage(QWidget):
 
         html.append("</div>")
 
+        respostas_exibidas = set()
+
         for titulo, campos in secoes:
 
             html.append(
@@ -1319,11 +1495,12 @@ class FormulariosPage(QWidget):
             )
 
             for pergunta, chaves in campos:
-
-                resposta = self._find_answer(
+                chave_encontrada, resposta = self._find_answer_entry(
                     respostas,
                     chaves,
                 )
+                if chave_encontrada is not None:
+                    respostas_exibidas.add(chave_encontrada)
 
                 resposta_formatada = (
                     self._format_answer(
@@ -1357,77 +1534,99 @@ class FormulariosPage(QWidget):
 
             html.append("</div>")
 
+        respostas_adicionais = [
+            (chave, valor)
+            for chave, valor in respostas.items()
+            if chave not in respostas_exibidas
+            and not self._is_cartao_vacinacao_key(chave)
+        ]
+        if respostas_adicionais:
+            html.extend(
+                [
+                    '<div class="section">',
+                    '<div class="section-title">Respostas adicionais</div>',
+                ]
+            )
+            for pergunta, resposta in respostas_adicionais:
+                resposta_formatada = self._format_answer(resposta)
+                html.append(
+                    '<div class="question">'
+                    + self._html_escape(pergunta)
+                    + "</div>"
+                )
+                css_class = (
+                    "answer empty"
+                    if resposta_formatada == "Não informado"
+                    else "answer"
+                )
+                html.append(
+                    f'<div class="{css_class}">'
+                    + self._html_escape_multiline(resposta_formatada)
+                    + "</div>"
+                )
+            html.append("</div>")
+
         return "".join(html)
 
     @staticmethod
-    def _find_answer(
-        respostas,
-        chaves,
-    ):
+    def _normalize_answer_key(chave):
+        normalized = unicodedata.normalize("NFKD", str(chave))
+        normalized = normalized.encode("ascii", "ignore").decode("ascii")
+        return re.sub(r"[^a-z0-9]", "", normalized.lower())
+
+    @classmethod
+    def _is_cartao_vacinacao_key(cls, chave):
+        normalized = cls._normalize_answer_key(chave)
+        return "cartao" in normalized and "vacin" in normalized
+
+    @classmethod
+    def _find_answer_entry(cls, respostas, chaves):
         for chave in chaves:
             if chave in respostas:
-                return respostas[chave]
+                return chave, respostas[chave]
 
         normalizadas = {}
-
         for chave, valor in respostas.items():
-
-            chave_normalizada = (
-                str(chave)
-                .strip()
-                .lower()
-                .replace(" ", "_")
-                .replace("-", "_")
-            )
-
-            normalizadas[chave_normalizada] = valor
-
+            normalizadas[cls._normalize_answer_key(chave)] = (chave, valor)
         for chave in chaves:
-
-            chave_normalizada = (
-                str(chave)
-                .strip()
-                .lower()
-                .replace(" ", "_")
-                .replace("-", "_")
-            )
-
-            if chave_normalizada in normalizadas:
-                return normalizadas[chave_normalizada]
-
-        return None
+            answer = normalizadas.get(cls._normalize_answer_key(chave))
+            if answer is not None:
+                return answer
+        return None, None
 
     @staticmethod
     def _format_answer(resposta):
-
         if resposta is None:
             return "Não informado"
 
-        if resposta == "":
+        if isinstance(resposta, str) and not resposta.strip():
             return "Não informado"
 
         if isinstance(resposta, bool):
             return "Sim" if resposta else "Não"
 
         if isinstance(resposta, list):
-
-            if not resposta:
-                return "Não informado"
-
-            return ", ".join(
-                str(valor)
+            valores = [
+                FormulariosPage._format_answer(valor)
                 for valor in resposta
-            )
+            ]
+            valores = [valor for valor in valores if valor != "Não informado"]
+            if not valores:
+                return "Não informado"
+            return ", ".join(valores)
 
         if isinstance(resposta, dict):
-
-            if not resposta:
+            partes = [
+                f"{chave}: {FormulariosPage._format_answer(valor)}"
+                for chave, valor in resposta.items()
+                if FormulariosPage._format_answer(valor) != "Não informado"
+            ]
+            if not partes:
                 return "Não informado"
-
-            partes = [f"{k}: {v}" for k, v in resposta.items()]
             return ", ".join(partes)
 
         return str(resposta)
+
     def _set_status(self, target):
         self.selected_status = target
         for value, button in self.status_buttons.items():
@@ -1437,21 +1636,21 @@ class FormulariosPage(QWidget):
     def _filter(self):
         query = self.search.text().strip().lower()
         visible_count = 0
+        start_date = self.period_start.date().toPython()
+        end_date = self.period_end.date().toPython()
 
         for row in range(self.table.rowCount()):
             if row >= len(self.data):
                 break
-            
-            item = self.data[row]
-            status = str(item.get("status", ""))
 
-            # Filtro por status
+            item = self.data[row]
+            status = str(item.get("status", "")).strip().lower()
+
             match_status = (
                 self.selected_status == "todos"
                 or status == self.selected_status
             )
 
-            # Filtro por texto de busca
             text_blob = " ".join([
                 str(item.get("protocolo", "")),
                 str(item.get("id", "")),
@@ -1460,10 +1659,21 @@ class FormulariosPage(QWidget):
                 str(item.get("animal_interesse", "")),
                 str(item.get("animal_detalhes", ""))
             ]).lower()
-
             match_query = not query or query in text_blob
 
-            should_show = match_status and match_query
+            sent_at = self._parse_submission_date(item.get("created_at"))
+            match_start = (
+                not self.period_start_check.isChecked()
+                or (sent_at is not None and sent_at >= start_date)
+            )
+            match_end = (
+                not self.period_end_check.isChecked()
+                or (sent_at is not None and sent_at <= end_date)
+            )
+
+            should_show = (
+                match_status and match_query and match_start and match_end
+            )
             self.table.setRowHidden(row, not should_show)
 
             if should_show:
@@ -1474,11 +1684,27 @@ class FormulariosPage(QWidget):
         )
 
     @staticmethod
-    def _format_datetime(value):
+    def _parse_submission_date(value):
+        if not value:
+            return None
+        try:
+            submitted = datetime.fromisoformat(
+                str(value).replace("Z", "+00:00")
+            )
+            if submitted.tzinfo is not None:
+                submitted = submitted.astimezone()
+            return submitted.date()
+        except (ValueError, TypeError):
+            return None
+
+    @classmethod
+    def _format_datetime(cls, value):
         if not value:
             return "Data não informada"
         try:
             dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone()
             return dt.strftime("%d/%m/%Y às %H:%M")
         except (ValueError, TypeError):
             return str(value)
@@ -1502,17 +1728,61 @@ class FormulariosPage(QWidget):
         return escaped.replace("\n", "<br>")
 
     def _approve_form(self, item):
-        protocolo = item.get("protocolo", item.get("id", "N/A"))
-        QMessageBox.information(
-            self,
-            "Aprovar formulário",
-            f"Aprovar o formulário do protocolo #{protocolo}?"
-        )
+        self._change_form_status(item, "aprovado")
 
     def _reject_form(self, item):
-        protocolo = item.get("protocolo", item.get("id", "N/A"))
+        self._change_form_status(item, "recusado")
+
+    def _change_form_status(self, item, target_status):
+        if str(item.get("status") or "").strip().lower() != "em_analise":
+            QMessageBox.information(
+                self,
+                "Formulário já atualizado",
+                "Aprovação e recusa estão disponíveis apenas para "
+                "formulários em análise.",
+            )
+            return
+
+        protocolo = item.get("protocolo") or item.get("id") or "Não informado"
+        action = "Aprovar" if target_status == "aprovado" else "Recusar"
+        answer = QMessageBox.question(
+            self,
+            f"{action} formulário",
+            f"{action} o formulário do protocolo #{protocolo}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        interessado_id = item.get("id")
+        if not interessado_id:
+            QMessageBox.warning(
+                self,
+                "Não foi possível atualizar",
+                "Este formulário não possui identificador para atualização.",
+            )
+            return
+
+        try:
+            atualizar_status_interessado(interessado_id, target_status)
+        except Exception:
+            logger.exception(
+                "Falha ao alterar status de formulário para %s.",
+                target_status,
+            )
+            QMessageBox.warning(
+                self,
+                "Não foi possível atualizar",
+                "O status não foi alterado. Verifique sua conexão e "
+                "permissões e tente novamente.",
+            )
+            return
+
         QMessageBox.information(
             self,
-            "Recusar formulário",
-            f"Recusar o formulário do protocolo #{protocolo}?"
+            "Formulário atualizado",
+            f"O formulário #{protocolo} foi "
+            f"{'aprovado' if target_status == 'aprovado' else 'recusado'}.",
         )
+        self.load_data()

@@ -1,8 +1,16 @@
 from datetime import datetime
+import logging
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGraphicsDropShadowEffect,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -15,6 +23,10 @@ from PySide6.QtWidgets import (
 )
 
 from services.interessados_service import listar_interessados
+from components.home_dialogs import show_edit_record_dialog
+from ui_styles import configure_table, create_action_button
+
+logger = logging.getLogger(__name__)
 
 
 class AdotantesPage(QWidget):
@@ -29,6 +41,7 @@ class AdotantesPage(QWidget):
         self.layout.setSpacing(14)
 
         self._build_heading()
+        self._build_error_message()
         self._build_kpis()
         self._build_filters()
         self._build_table()
@@ -60,15 +73,24 @@ class AdotantesPage(QWidget):
 
         refresh = QPushButton("Atualizar")
         refresh.setObjectName("secondaryButton")
+        refresh.setAccessibleName("Atualizar lista de adotantes")
         refresh.clicked.connect(self.load_data)
         heading.addWidget(refresh)
 
-        new_button = QPushButton("+  Novo adotante")
-        new_button.setObjectName("newButton")
+        new_button = QPushButton("Novo adotante")
+        new_button.setObjectName("primaryButton")
+        new_button.setAccessibleName("Cadastrar novo adotante")
         new_button.clicked.connect(self._new_adopter)
         heading.addWidget(new_button)
 
         self.layout.addLayout(heading)
+
+    def _build_error_message(self):
+        self.error_message = QLabel()
+        self.error_message.setObjectName("error")
+        self.error_message.setWordWrap(True)
+        self.error_message.hide()
+        self.layout.addWidget(self.error_message)
 
     # =========================================================
     # INDICADORES
@@ -113,6 +135,19 @@ class AdotantesPage(QWidget):
     def _create_kpi(label, value, badge):
         card = QWidget()
         card.setObjectName("homeKpi")
+        card.setStyleSheet(
+            "QWidget#homeKpi {"
+            "background: #FFFFFF;"
+            "border: 1px solid #E2E8F0;"
+            "border-radius: 10px;"
+            "}"
+        )
+
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(14)
+        shadow.setOffset(0, 2)
+        shadow.setColor(QColor(15, 23, 42, 18))
+        card.setGraphicsEffect(shadow)
 
         layout = QVBoxLayout(card)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -127,13 +162,19 @@ class AdotantesPage(QWidget):
         top.addStretch()
 
         chip = QLabel(badge)
-        chip.setObjectName("homeKpiChip")
+        chip.setStyleSheet(
+            "color: #64748B; background: #F1F5F9; "
+            "border-radius: 9px; padding: 4px 8px; font-size: 10px;"
+        )
         top.addWidget(chip)
 
         layout.addLayout(top)
 
         value_label = QLabel(value)
         value_label.setObjectName("value")
+        value_label.setStyleSheet(
+            "color: #1D4ED8; font-size: 30px; font-weight: 700;"
+        )
         layout.addWidget(value_label)
 
         return card
@@ -147,7 +188,7 @@ class AdotantesPage(QWidget):
         filters.setObjectName("homeFilters")
 
         layout = QHBoxLayout(filters)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(8)
 
         label = QLabel("Status:")
@@ -157,15 +198,39 @@ class AdotantesPage(QWidget):
 
         statuses = [
             ("todos", "Todos"),
-            ("em_analise", "🟡 Em análise"),
-            ("aprovado", "🟢 Aprovados"),
-            ("recusado", "🔴 Recusados"),
+            ("em_analise", "Em análise"),
+            ("aprovado", "Aprovados"),
+            ("recusado", "Recusados"),
         ]
-
 
         for value, text in statuses:
             button = QPushButton(text)
             button.setCheckable(True)
+            button.setAccessibleName(f"Filtrar adotantes: {text}")
+            button.setStyleSheet(
+                """
+                QPushButton {
+                    color: #475569;
+                    background: transparent;
+                    border: 1px solid transparent;
+                    border-radius: 7px;
+                    padding: 7px 11px;
+                    font-weight: 500;
+                }
+                QPushButton:hover {
+                    background: #F1F5F9;
+                }
+                QPushButton:checked {
+                    color: #1D4ED8;
+                    background: #EFF6FF;
+                    border-color: #DBEAFE;
+                    font-weight: 600;
+                }
+                QPushButton:focus {
+                    border: 1px solid #60A5FA;
+                }
+                """
+            )
             button.clicked.connect(
                 lambda checked=False, target=value:
                 self._set_status(target)
@@ -180,7 +245,9 @@ class AdotantesPage(QWidget):
         self.search.setPlaceholderText(
             "Buscar por nome, e-mail ou telefone..."
         )
-        self.search.setFixedWidth(300)
+        self.search.setMinimumWidth(220)
+        self.search.setAccessibleName("Buscar adotantes por nome, e-mail ou telefone")
+        self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._filter)
 
         layout.addWidget(self.search)
@@ -209,30 +276,19 @@ class AdotantesPage(QWidget):
             ]
         )
 
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setAlternatingRowColors(True)
-
-        self.table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.table.setWordWrap(True)
-        self.table.verticalHeader().setDefaultSectionSize(58)
-
-        widths = [
-            34,
-            220,
-            230,
-            125,
-            140,
-            160,
-            150,
-        ]
-
-        for column, width in enumerate(widths):
-            self.table.setColumnWidth(column, width)
-
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
+        header.setStretchLastSection(False)
+        configure_table(self.table, row_height=72)
+        self.table.setColumnWidth(0, 44)
+        self.table.setColumnWidth(3, 125)
+        self.table.setColumnWidth(4, 135)
+        self.table.setColumnWidth(5, 150)
+        self.table.setColumnWidth(6, 112)
+        header.setAccessibleName("Colunas da lista de adotantes")
         self.layout.addWidget(self.table, 1)
 
         self.pagination = QLabel(
@@ -253,8 +309,15 @@ class AdotantesPage(QWidget):
         try:
             self.data = listar_interessados() or []
         except Exception:
-            self.data = []
+            logger.exception("Falha ao carregar a lista de adotantes.")
+            self.error_message.setText(
+                "Não foi possível carregar os adotantes. "
+                "Verifique a conexão e as permissões e tente novamente."
+            )
+            self.error_message.show()
+            return
 
+        self.error_message.hide()
         self._render_kpis()
         self._render_table()
 
@@ -304,56 +367,51 @@ class AdotantesPage(QWidget):
         self.table.setRowCount(len(self.data))
 
         for row, item in enumerate(self.data):
-            # Checkbox
-            checkbox = QCheckBox()
-            self.table.setCellWidget(row, 0, checkbox)
+            checkbox_cell = QWidget()
+            checkbox_cell.setStyleSheet("background: transparent;")
+            checkbox_layout = QHBoxLayout(checkbox_cell)
+            checkbox_layout.setContentsMargins(0, 0, 0, 0)
+            checkbox_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            # Adotante
+            checkbox = QCheckBox()
+            checkbox.setAccessibleName(
+                f"Selecionar adotante {self._display_value(item.get('nome'))}"
+            )
+            checkbox.setStyleSheet("background: transparent;")
+            checkbox_layout.addWidget(checkbox)
+            self.table.setCellWidget(row, 0, checkbox_cell)
+
             self.table.setCellWidget(
                 row,
                 1,
                 self._person_cell(item),
             )
 
-            # Contato
-            contact = QLabel(
-                f"{item.get('email', 'E-mail não informado')}\n"
-                f"{item.get('telefone', 'Telefone não informado')}"
-            )
-            contact.setObjectName("muted")
-            self.table.setCellWidget(row, 2, contact)
+            self.table.setCellWidget(row, 2, self._contact_cell(item))
 
-            # Status
             self.table.setCellWidget(
                 row,
                 3,
                 self._status_badge(item.get("status")),
             )
 
-            # Data cadastro
-            self.table.setItem(
-                row,
-                4,
-                QTableWidgetItem(
-                    self._format_date(item.get("created_at"))
-                ),
-            )
-
-            # Atualização
             updated_at = (
                 item.get("updated_at")
                 or item.get("created_at")
             )
 
-            self.table.setItem(
-                row,
-                5,
-                QTableWidgetItem(
-                    self._format_date(updated_at)
-                ),
+            created_item = QTableWidgetItem(
+                self._format_date(item.get("created_at"))
             )
+            updated_item = QTableWidgetItem(self._format_date(updated_at))
+            for date_item in (created_item, updated_item):
+                date_item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignCenter
+                    | Qt.AlignmentFlag.AlignVCenter
+                )
+            self.table.setItem(row, 4, created_item)
+            self.table.setItem(row, 5, updated_item)
 
-            # Ações
             self.table.setCellWidget(
                 row,
                 6,
@@ -369,29 +427,28 @@ class AdotantesPage(QWidget):
     @staticmethod
     def _person_cell(item):
         cell = QWidget()
+        cell.setStyleSheet("background: transparent;")
 
         layout = QHBoxLayout(cell)
-        layout.setContentsMargins(6, 3, 6, 3)
-        layout.setSpacing(10)
+        layout.setContentsMargins(8, 3, 8, 3)
+        layout.setSpacing(9)
 
-        name = str(
-            item.get("nome", "Adotante")
-        )
+        name = AdotantesPage._display_value(item.get("nome"))
 
         avatar = QLabel(
-            name[:1].upper()
+            name[:1].upper() if name != "Não informado" else "—"
         )
-        avatar.setFixedSize(36, 36)
+        avatar.setFixedSize(34, 34)
         avatar.setAlignment(
             Qt.AlignmentFlag.AlignCenter
         )
 
         avatar.setStyleSheet(
             """
-            color: #174EA6;
-            background: #DCE8FF;
-            border-radius: 18px;
-            font-size: 15px;
+            color: #1D4ED8;
+            background: #EFF6FF;
+            border-radius: 17px;
+            font-size: 14px;
             font-weight: 700;
             """
         )
@@ -399,24 +456,20 @@ class AdotantesPage(QWidget):
         layout.addWidget(avatar)
 
         details = QVBoxLayout()
-        details.setSpacing(1)
+        details.setSpacing(3)
 
         person = QLabel(name)
+        person.setToolTip(name)
         person.setStyleSheet(
-            "color: #131B2E; font-weight: 700;"
+            "background: transparent; color: #172033; font-weight: 600;"
         )
 
         cpf = QLabel(
-            str(
-                item.get(
-                    "cpf",
-                    "CPF não informado"
-                )
-            )
+            f"CPF: {AdotantesPage._display_value(item.get('cpf'))}"
         )
 
         cpf.setStyleSheet(
-            "color: #64748B; font-size: 10px;"
+            "background: transparent; color: #64748B; font-size: 11px;"
         )
 
         details.addWidget(person)
@@ -427,10 +480,36 @@ class AdotantesPage(QWidget):
         return cell
 
     @staticmethod
-    def _status_badge(status):
-        status = str(
-            status or "não informado"
+    def _contact_cell(item):
+        cell = QWidget()
+        cell.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(cell)
+        layout.setContentsMargins(8, 3, 8, 3)
+        layout.setSpacing(3)
+
+        email = QLabel(
+            AdotantesPage._display_value(item.get("email"))
         )
+        email.setToolTip(email.text())
+        email.setStyleSheet(
+            "background: transparent; color: #334155; font-size: 12px;"
+        )
+
+        phone = QLabel(
+            f"Telefone: {AdotantesPage._display_value(item.get('telefone'))}"
+        )
+        phone.setToolTip(phone.text())
+        phone.setStyleSheet(
+            "background: transparent; color: #64748B; font-size: 11px;"
+        )
+
+        layout.addWidget(email)
+        layout.addWidget(phone)
+        return cell
+
+    @staticmethod
+    def _status_badge(status):
+        status = str(status or "não informado").strip().lower()
 
         status_text = {
             "aprovado": "Aprovado",
@@ -443,16 +522,16 @@ class AdotantesPage(QWidget):
 
         colors = {
             "aprovado": (
-                "#00665C",
-                "#89F5E7",
+                "#166534",
+                "#DCFCE7",
             ),
             "em_analise": (
-                "#174EA6",
-                "#DCE8FF",
+                "#1D4ED8",
+                "#DBEAFE",
             ),
             "recusado": (
-                "#BA1A1A",
-                "#FFDAD6",
+                "#B91C1C",
+                "#FEE2E2",
             ),
         }
 
@@ -462,6 +541,7 @@ class AdotantesPage(QWidget):
         )
 
         badge = QLabel(status_text)
+        badge.setStyleSheet("border: none;")
         badge.setAlignment(
             Qt.AlignmentFlag.AlignCenter
         )
@@ -484,57 +564,114 @@ class AdotantesPage(QWidget):
 
     def _actions_cell(self, item):
         cell = QWidget()
+        cell.setStyleSheet("background: transparent;")
 
         layout = QHBoxLayout(cell)
-        layout.setContentsMargins(2, 2, 2, 2)
-        layout.setSpacing(3)
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(6)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         actions = [
             (
-                "👁️",
-                "Visualizar cadastro",
+                "view",
+                "Visualizar adotante",
                 lambda checked=False, target=item:
                 self._view_adopter(target),
             ),
             (
-                "✏️",
-                "Editar cadastro",
+                "edit",
+                "Editar adotante",
                 lambda checked=False, target=item:
                 self._edit_adopter(target),
             ),
         ]
 
         for icon, tooltip, callback in actions:
-            button = QPushButton(icon)
-            button.setToolTip(tooltip)
-            button.setObjectName("tableAction")
-            button.clicked.connect(callback)
-
+            button = create_action_button(
+                cell,
+                icon,
+                tooltip,
+                callback,
+                description=(
+                    f"{tooltip}: {self._display_value(item.get('nome'))}"
+                ),
+            )
             layout.addWidget(button)
 
         return cell
 
-    @staticmethod
-    def _view_adopter(item):
-        QMessageBox.information(
-            None,
-            "Cadastro do adotante",
+    def _view_adopter(self, item):
+        dialog = QDialog(self)
+        nome = self._display_value(item.get("nome"))
+        dialog.setWindowTitle(f"Visualizar adotante — {nome}")
+        dialog.setMinimumWidth(480)
+        dialog.setModal(True)
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 24, 24, 20)
+        layout.setSpacing(16)
+
+        title = QLabel(nome)
+        title.setStyleSheet(
+            "background: transparent; color: #172033; "
+            "font-size: 20px; font-weight: 700;"
+        )
+        layout.addWidget(title)
+
+        subtitle = QLabel("Dados cadastrados do adotante")
+        subtitle.setStyleSheet("color: #64748B; font-size: 12px;")
+        layout.addWidget(subtitle)
+
+        form = QFormLayout()
+        form.setVerticalSpacing(12)
+        form.setHorizontalSpacing(20)
+        form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+
+        fields = (
+            ("CPF", self._display_value(item.get("cpf"))),
+            ("E-mail", self._display_value(item.get("email"))),
+            ("Telefone", self._display_value(item.get("telefone"))),
+            ("Status", self._status_text(item.get("status"))),
+            ("Etapa da triagem", self._status_text(item.get("status_triagem"))),
+            ("Animal de interesse", self._display_value(item.get("animal_interesse"))),
+            ("Detalhes do animal", self._display_value(item.get("animal_detalhes"))),
+            ("Data de cadastro", self._format_date(item.get("created_at"))),
             (
-                f"Nome: {item.get('nome', '-')}\n"
-                f"E-mail: {item.get('email', '-')}\n"
-                f"Telefone: {item.get('telefone', '-')}\n"
-                f"Status: {item.get('status', '-')}"
+                "Última atualização",
+                self._format_date(item.get("updated_at") or item.get("created_at")),
             ),
+        )
+        for label_text, value in fields:
+            value_label = QLabel(value)
+            value_label.setWordWrap(True)
+            value_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            form.addRow(label_text, value_label)
+
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        dialog.exec()
+
+    def _edit_adopter(self, item):
+        show_edit_record_dialog(
+            self,
+            item,
+            on_success_callback=self.load_data,
         )
 
     @staticmethod
-    def _edit_adopter(item):
-        QMessageBox.information(
-            None,
-            "Editar cadastro",
-            f"Cadastro de {item.get('nome', 'adotante')} "
-            "selecionado para edição.",
-        )
+    def _status_text(value):
+        if not value:
+            return "Não informado"
+        return str(value).replace("_", " ").replace("-", " ").title()
 
     @staticmethod
     def _more_options(item):
@@ -571,17 +708,18 @@ class AdotantesPage(QWidget):
         for row, item in enumerate(self.data):
             status_match = (
                 self.selected_status == "todos"
-                or item.get("status") == self.selected_status
+                or str(item.get("status") or "").strip().lower()
+                == self.selected_status
             )
 
             searchable = " ".join(
-                str(value)
-                for value in item.values()
-            ).lower()
+                str(item.get(field) or "")
+                for field in ("nome", "email", "telefone")
+            ).casefold()
 
             text_match = (
                 not query
-                or query in searchable
+                or query.casefold() in searchable
             )
 
             show = status_match and text_match
@@ -602,6 +740,12 @@ class AdotantesPage(QWidget):
     # =========================================================
     # UTILITÁRIOS
     # =========================================================
+
+    @staticmethod
+    def _display_value(value):
+        if value is None or not str(value).strip():
+            return "Não informado"
+        return str(value).strip()
 
     @staticmethod
     def _format_date(value):

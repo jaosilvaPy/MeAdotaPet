@@ -391,6 +391,8 @@ class AnimalCard(QFrame):
 class AnimaisPage(QWidget):
     def __init__(self):
         super().__init__()
+        self.global_search_text = ""
+        self.animal_cards = []
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(32, 24, 32, 24)
@@ -430,6 +432,13 @@ class AnimaisPage(QWidget):
         
         main_layout.addLayout(header_layout)
 
+        self.search_empty_message = QLabel(
+            "Nenhum animal corresponde à busca."
+        )
+        self.search_empty_message.setObjectName("muted")
+        self.search_empty_message.hide()
+        main_layout.addWidget(self.search_empty_message)
+
         # Área de Scroll com Grid
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -455,20 +464,43 @@ class AnimaisPage(QWidget):
             if widget:
                 widget.setParent(None)
 
-        animais = listar_animais()
+        self.animal_cards = []
+        animais = listar_animais() or []
         
-        col = 0
-        row = 0
-        max_cols = 4 # Max cards per row
-
         for pet in animais:
             card = AnimalCard(pet)
             card.clicked.connect(lambda pet=pet: self._abrir_detalhes(pet))
+            self.animal_cards.append((pet, card))
+
+        self._filtrar_animais()
+
+    def set_global_search(self, text):
+        self.global_search_text = text.strip()
+        self._filtrar_animais()
+
+    def _filtrar_animais(self):
+        query = self.global_search_text.casefold()
+        row = 0
+        col = 0
+        visible_count = 0
+        max_cols = 4
+
+        for pet, card in self.animal_cards:
+            self.grid_layout.removeWidget(card)
+            searchable = " ".join(str(value) for value in pet.values()).casefold()
+            if query and query not in searchable:
+                card.hide()
+                continue
+
+            card.show()
             self.grid_layout.addWidget(card, row, col)
+            visible_count += 1
             col += 1
             if col >= max_cols:
                 col = 0
                 row += 1
+
+        self.search_empty_message.setVisible(bool(query) and visible_count == 0)
 
     def _abrir_modal_novo(self):
         dialog = PetFormDialog(self)

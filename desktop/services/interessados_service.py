@@ -26,13 +26,32 @@ def listar_interessados():
 
 
 def atualizar_status_interessado(interessado_id, status):
+    if status not in {"aprovado", "recusado"}:
+        raise ValueError("Status de decisão inválido.")
+
     if MOCK_MODE:
         for item in _mock_db:
-            if item["id"] == interessado_id:
+            if (
+                item["id"] == interessado_id
+                and item.get("status") == "em_analise"
+            ):
                 item["status"] = status
                 return
-        raise ValueError("Interessado nao encontrado.")
-    supabase.table("interessados").update({"status": status}).eq("id", interessado_id).execute()
+        raise ValueError(
+            "Interessado não encontrado ou não está mais em análise."
+        )
+    result = (
+        supabase.table("interessados")
+        .update({"status": status})
+        .eq("id", interessado_id)
+        .eq("status", "em_analise")
+        .select("id")
+        .execute()
+    )
+    if not result.data:
+        raise ValueError(
+            "Interessado não encontrado ou não está mais em análise."
+        )
 
 
 def atualizar_status_triagem(interessado_id,status_triagem):
