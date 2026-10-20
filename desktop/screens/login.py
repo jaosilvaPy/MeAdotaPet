@@ -1,6 +1,6 @@
 import logging
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app_resources import load_logo_pixmap
 from services.funcionarios_service import (
     autenticar_funcionario_mock,
     redefinir_senha_autorizada,
@@ -109,11 +110,21 @@ class LoginPage(QWidget):
 
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(38, 36, 38, 36)
-        card_layout.setSpacing(14)
+        card_layout.setSpacing(11)
 
         # -----------------------------------------------------
         # Marca
         # -----------------------------------------------------
+
+        logo = QLabel()
+        logo.setObjectName("organizationLogo")
+        logo.setFixedSize(100, 100)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setPixmap(load_logo_pixmap(QSize(100, 100)))
+        card_layout.addWidget(
+            logo,
+            alignment=Qt.AlignmentFlag.AlignHCenter,
+        )
 
         brand = QLabel("Abrace")
         brand.setObjectName("loginBrand")
