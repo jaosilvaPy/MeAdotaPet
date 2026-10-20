@@ -31,12 +31,12 @@ class PetFormDialog(QDialog):
         self.setWindowTitle("Cadastro de Animal" if not pet_data else "Editar Animal")
         self.setFixedWidth(500)
         self.setStyleSheet("""
-            QDialog { background: #FFFFFF; color: #172033; }
-            QLabel { color: #172033; font-weight: bold; }
-            QLineEdit { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 8px; }
-            QPushButton#primaryButton { background: #4263EB; color: white; border-radius: 6px; padding: 10px; font-weight: bold; }
-            QPushButton#secondaryButton { background: #F1F5F9; color: #475569; border-radius: 6px; padding: 10px; font-weight: bold; }
-            QPushButton#photoButton { background: #E2E8F0; color: #475569; border-radius: 6px; padding: 10px; border: 1px dashed #CBD5E1; }
+            QDialog { background: #FFFFFF; color: #1F2924; }
+            QLabel { color: #1F2924; font-weight: bold; }
+            QLineEdit { background: #FCFBF8; color: #1F2924; border: 1px solid #E6E2D8; border-radius: 10px; padding: 9px 13px; }
+            QPushButton#primaryButton { background: #2F5D50; color: white; border-radius: 10px; padding: 10px 18px; font-weight: bold; }
+            QPushButton#secondaryButton { background: #FCFBF8; color: #1F2924; border: 1px solid #E6E2D8; border-radius: 10px; padding: 10px 16px; font-weight: bold; }
+            QPushButton#photoButton { background: #EFECE5; color: #4A5750; border-radius: 10px; padding: 10px; border: 1px dashed #E6E2D8; }
         """)
 
         layout = QVBoxLayout(self)
@@ -44,7 +44,7 @@ class PetFormDialog(QDialog):
         layout.setSpacing(16)
 
         title = QLabel("Novo Animal" if not pet_data else f"Editar {pet_data.get('nome')}")
-        title.setStyleSheet("font-size: 20px; font-weight: 900; color: #1E293B;")
+        title.setStyleSheet("font-size: 20px; font-weight: 900; color: #1F2924;")
         layout.addWidget(title)
 
         # Formulário
@@ -106,7 +106,9 @@ class PetFormDialog(QDialog):
         if file_name:
             self.foto_path = file_name
             self.foto_button.setText(f"Imagem selecionada: {file_name.split('/')[-1]}")
-            self.foto_button.setStyleSheet("background: #E0F2FE; color: #0369A1; border: 1px solid #7DD3FC;")
+            self.foto_button.setStyleSheet(
+                "background: #E3EFEA; color: #2F5D50; border: 1px solid #B8D1C8;"
+            )
 
     def _salvar(self):
         nome = self.nome_input.text().strip()
@@ -151,10 +153,10 @@ class AnimalDetailDialog(QDialog):
         self.setWindowTitle(f"Informações de {pet_data.get('nome', 'Animal')}")
         self.setMinimumWidth(700)
         self.setStyleSheet("""
-            QDialog { background: #FFFFFF; color: #172033; }
-            QLabel { color: #172033; }
-            QPushButton#primaryButton { background: #4263EB; color: white; border-radius: 6px; padding: 10px; font-weight: bold; }
-            QPushButton#secondaryButton { background: #F1F5F9; color: #475569; border-radius: 6px; padding: 10px; font-weight: bold; }
+            QDialog { background: #FFFFFF; color: #1F2924; }
+            QLabel { color: #1F2924; }
+            QPushButton#primaryButton { background: #2F5D50; color: white; border-radius: 10px; padding: 10px 18px; font-weight: bold; }
+            QPushButton#secondaryButton { background: #FCFBF8; color: #1F2924; border: 1px solid #E6E2D8; border-radius: 10px; padding: 10px 16px; font-weight: bold; }
         """)
 
         layout = QVBoxLayout(self)
@@ -162,7 +164,7 @@ class AnimalDetailDialog(QDialog):
         layout.setSpacing(12)
 
         title = QLabel(pet_data.get("nome", "Animal sem nome"))
-        title.setStyleSheet("font-size: 22px; font-weight: 900; color: #1E293B;")
+        title.setStyleSheet("font-size: 22px; font-weight: 900; color: #1F2924;")
         layout.addWidget(title)
 
         content_layout = QHBoxLayout()
@@ -173,7 +175,7 @@ class AnimalDetailDialog(QDialog):
         self.photo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.photo_label.setWordWrap(True)
         self.photo_label.setStyleSheet(
-            "background: #F1F5F9; color: #64748B; border-radius: 8px;"
+            "background: #EFECE5; color: #6E7B73; border-radius: 10px;"
         )
         content_layout.addWidget(self.photo_label)
 
@@ -272,12 +274,12 @@ class AnimalDetailDialog(QDialog):
         )
         if disponivel:
             self.status_label.setStyleSheet(
-                "color: #047857; background: #D1FAE5; "
+                "color: #2F5D50; background: #E3EFEA; "
                 "font-weight: bold; padding: 6px 10px; border-radius: 6px;"
             )
         else:
             self.status_label.setStyleSheet(
-                "color: #B91C1C; background: #FEE2E2; "
+                "color: #B83B2B; background: #FBECE9; "
                 "font-weight: bold; padding: 6px 10px; border-radius: 6px;"
             )
         self.status_button.setText(
@@ -330,11 +332,11 @@ class AnimalCard(QFrame):
         self.setStyleSheet("""
             QFrame#animalCard {
                 background: #FFFFFF;
-                border: 1px solid #E2E8F0;
-                border-radius: 12px;
+                border: 1px solid #E6E2D8;
+                border-radius: 14px;
             }
             QFrame#animalCard:hover {
-                border: 1px solid #4263EB;
+                border: 1px solid #B8D1C8;
             }
         """)
 
@@ -344,7 +346,7 @@ class AnimalCard(QFrame):
         # Placeholder de Foto
         foto_lbl = QLabel()
         foto_lbl.setFixedSize(186, 140)
-        foto_lbl.setStyleSheet("background: #F1F5F9; border-radius: 8px;")
+        foto_lbl.setStyleSheet("background: #EFECE5; border-radius: 10px;")
         foto_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         foto_lbl.setText("📷 Sem foto")
         foto_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -352,18 +354,20 @@ class AnimalCard(QFrame):
         font.setPointSize(12)
         font.setBold(True)
         foto_lbl.setFont(font)
-        foto_lbl.setStyleSheet("background: #F1F5F9; border-radius: 8px; color: #94A3B8;")
+        foto_lbl.setStyleSheet(
+            "background: #EFECE5; border-radius: 10px; color: #6E7B73;"
+        )
         layout.addWidget(foto_lbl)
 
         # Nome
         nome_lbl = QLabel(pet_data.get("nome", "Sem Nome"))
-        nome_lbl.setStyleSheet("font-size: 16px; font-weight: 800; color: #1E293B; margin-top: 8px;")
+        nome_lbl.setStyleSheet("font-size: 16px; font-weight: 800; color: #1F2924; margin-top: 8px;")
         nome_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(nome_lbl)
 
         # Especie
         esp_lbl = QLabel(pet_data.get("especie", "Desconhecido"))
-        esp_lbl.setStyleSheet("font-size: 13px; color: #64748B;")
+        esp_lbl.setStyleSheet("font-size: 13px; color: #6E7B73;")
         esp_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         layout.addWidget(esp_lbl)
 
@@ -372,8 +376,8 @@ class AnimalCard(QFrame):
         # Status
         status_disp = pet_data.get("status_disponibilidade", False)
         status_lbl = QLabel("Disponível" if status_disp else "Adotado")
-        color = "#10B981" if status_disp else "#EF4444"
-        bg_color = "#D1FAE5" if status_disp else "#FEE2E2"
+        color = "#2F5D50" if status_disp else "#B83B2B"
+        bg_color = "#E3EFEA" if status_disp else "#FBECE9"
         status_lbl.setStyleSheet(f"color: {color}; background: {bg_color}; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;")
         status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         status_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -401,10 +405,10 @@ class AnimaisPage(QWidget):
         title_layout = QVBoxLayout()
         
         title = QLabel("Catálogo de Animais")
-        title.setStyleSheet("font-size: 24px; font-weight: 900; color: #1E293B;")
+        title.setObjectName("pageTitle")
         
         subtitle = QLabel("Gerencie os animais do abrigo.")
-        subtitle.setStyleSheet("color: #64748B; font-size: 14px;")
+        subtitle.setObjectName("muted")
         
         title_layout.addWidget(title)
         title_layout.addWidget(subtitle)
@@ -413,18 +417,8 @@ class AnimaisPage(QWidget):
 
         # Botão Novo
         btn_novo = QPushButton("+ Cadastrar Animal")
+        btn_novo.setObjectName("newButton")
         btn_novo.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_novo.setStyleSheet("""
-            QPushButton {
-                background: #4263EB;
-                color: white;
-                font-weight: 800;
-                padding: 10px 20px;
-                border-radius: 8px;
-                font-size: 14px;
-            }
-            QPushButton:hover { background: #364FC7; }
-        """)
         btn_novo.clicked.connect(self._abrir_modal_novo)
         header_layout.addWidget(btn_novo)
         
