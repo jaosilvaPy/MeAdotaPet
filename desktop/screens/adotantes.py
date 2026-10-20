@@ -1,8 +1,12 @@
 from datetime import datetime
+import html
+import json
+import logging
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -10,10 +14,12 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
+from components.home_dialogs import show_edit_record_dialog
 from services.interessados_service import listar_interessados
 
 
@@ -388,8 +394,8 @@ class AdotantesPage(QWidget):
 
         avatar.setStyleSheet(
             """
-            color: #174EA6;
-            background: #DCE8FF;
+            color: #2F5D50;
+            background: #E3EFEA;
             border-radius: 18px;
             font-size: 15px;
             font-weight: 700;
@@ -403,7 +409,7 @@ class AdotantesPage(QWidget):
 
         person = QLabel(name)
         person.setStyleSheet(
-            "color: #131B2E; font-weight: 700;"
+            "color: #1F2924; font-weight: 700;"
         )
 
         cpf = QLabel(
@@ -416,7 +422,7 @@ class AdotantesPage(QWidget):
         )
 
         cpf.setStyleSheet(
-            "color: #64748B; font-size: 10px;"
+            "color: #6E7B73; font-size: 10px;"
         )
 
         details.addWidget(person)
@@ -443,22 +449,22 @@ class AdotantesPage(QWidget):
 
         colors = {
             "aprovado": (
-                "#00665C",
-                "#89F5E7",
+                "#2F5D50",
+                "#E3EFEA",
             ),
             "em_analise": (
-                "#174EA6",
-                "#DCE8FF",
+                "#2F5D50",
+                "#E3EFEA",
             ),
             "recusado": (
-                "#BA1A1A",
-                "#FFDAD6",
+                "#B83B2B",
+                "#FBECE9",
             ),
         }
 
         foreground, background = colors.get(
             status,
-            ("#424751", "#EAEDFF"),
+            ("#4A5750", "#EFECE5"),
         )
 
         badge = QLabel(status_text)
@@ -514,27 +520,76 @@ class AdotantesPage(QWidget):
 
         return cell
 
-    @staticmethod
-    def _view_adopter(item):
-        QMessageBox.information(
-            None,
-            "Cadastro do adotante",
-            (
-                f"Nome: {item.get('nome', '-')}\n"
-                f"E-mail: {item.get('email', '-')}\n"
-                f"Telefone: {item.get('telefone', '-')}\n"
-                f"Status: {item.get('status', '-')}"
-            ),
-        )
+    def _view_adopter(self, item):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Cadastro do adotante — {item.get('nome', 'Adotante')}")
+        dialog.resize(900, 700)
+        dialog.setMinimumSize(640, 480)
 
-    @staticmethod
-    def _edit_adopter(item):
-        QMessageBox.information(
-            None,
-            "Editar cadastro",
-            f"Cadastro de {item.get('nome', 'adotante')} "
-            "selecionado para edição.",
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
+
+        title = QLabel(str(item.get("nome") or "Adotante"))
+        title.setObjectName("dialogTitle")
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(title)
+
+        protocol = item.get("protocolo") or item.get("id") or "-"
+        subtitle = QLabel(
+            f"Protocolo: #{protocol} · "
+            f"Status: {str(item.get('status') or 'não informado').replace('_', ' ').title()}"
         )
+        subtitle.setObjectName("dialogSubtitle")
+        subtitle.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(subtitle)
+
+        details = QTextBrowser()
+        details.setOpenExternalLinks(False)
+        details.setStyleSheet(
+            "QTextBrowser { background: #FFFFFF; border: 1px solid #E6E2D8; "
+            "border-radius: 10px; padding: 18px; color: #1F2924; }"
+        )
+        rows = []
+        for key, value in item.items():
+            if isinstance(value, (dict, list)):
+                value_text = json.dumps(
+                    value,
+                    ensure_ascii=False,
+                    indent=2,
+                    default=str,
+                )
+            elif value is None or value == "":
+                value_text = "Não informado"
+            else:
+                value_text = str(value)
+            rows.append(
+                "<tr>"
+                f"<th>{html.escape(str(key).replace('_', ' ').title())}</th>"
+                f"<td>{html.escape(value_text).replace(chr(10), '<br>')}</td>"
+                "</tr>"
+            )
+        details.setHtml(
+            "<style>"
+            "body { font-family: 'Segoe UI', sans-serif; color: #1F2924; }"
+            "table { border-collapse: collapse; width: 100%; }"
+            "th, td { border-bottom: 1px solid #E6E2D8; padding: 10px; "
+            "text-align: left; vertical-align: top; }"
+            "th { color: #2F5D50; width: 28%; }"
+            "</style><table>"
+            + "".join(rows)
+            + "</table>"
+        )
+        layout.addWidget(details, 1)
+
+        close_button = QPushButton("Fechar")
+        close_button.setObjectName("secondaryButton")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button, alignment=Qt.AlignmentFlag.AlignRight)
+        dialog.exec()
+
+    def _edit_adopter(self, item):
+        show_edit_record_dialog(self, item, self.load_data)
 
     @staticmethod
     def _more_options(item):
