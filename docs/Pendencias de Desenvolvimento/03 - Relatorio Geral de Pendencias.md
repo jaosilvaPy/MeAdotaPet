@@ -18,6 +18,14 @@ Este documento centraliza todas as pendências de desenvolvimento, arquitetura e
 ### 1.3 Módulo de Notificações Automáticas (Pessoa 8)
 *   **Motor de Disparo:** Desenvolver o script que fará o envio ativo de mensagens via API do WhatsApp (ou e-mail) para os adotantes baseando-se na mudança de status do pedido aprovado/reprovado no painel Desktop.
 
+### 1.4 Infraestrutura e Banco de Dados Supabase (Homologação e Produção)
+*   **Aplicação de Migrations no SQL Editor:** Executar no painel remoto do Supabase as migrations necessárias:
+    *   `20261009000000_create_dicionario_de_dados_schema.sql` (schema principal: tabelas `interessados`, `animais`, `lgpd_metadados`, `usuarios_ong`, RLS, sequências e bucket `animais`).
+    *   `20261015000000_add_status_and_password_reset_to_usuarios_ong.sql` (colunas `ativo`, `deve_redefinir_senha`, `solicitou_redefinicao_senha` na tabela `usuarios_ong`).
+*   **Gatilho de Sincronização Automática (`auth.users` ↔ `usuarios_ong`):** Criar a função e trigger `handle_new_auth_user()` no PostgreSQL para evitar contas no Auth sem perfil vinculado em `usuarios_ong`.
+*   **Deploy da Edge Function `admin-funcionarios`:** Publicar a função serverless (`supabase functions deploy admin-funcionarios`) com a configuração `verify_jwt = false` (`supabase/config.toml`) e secrets configurados (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) para viabilizar as chamadas pré-login (redefinição de senha) e administrativas.
+*   **Configuração do Primeiro Administrador:** Criar o usuário gestor inicial no Supabase com `role = 'admin'` em `usuarios_ong` para permitir a gestão dos demais membros e liberação de acessos no Desktop.
+
 ---
 
 ## 2. Pendências de Qualidade, Segurança e Riscos (Arquitetura)
