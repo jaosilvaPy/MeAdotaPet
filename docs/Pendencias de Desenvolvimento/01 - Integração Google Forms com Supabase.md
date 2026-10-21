@@ -14,7 +14,15 @@ Desenvolver e configurar o script de automação (webhook) que avaliará as resp
 - [ ] Executar a função `configurarGatilho` no Apps Script para instalar o acionador automático.
 - [ ] Testar com um preenchimento no Forms para verificar se a linha aparece no banco do Supabase e, em seguida, se é refletida no Painel Desktop.
 
+## Capacidade Operacional e Cotas (Conta Gratuita da ONG)
+* **Modelo Utilizado:** Linha Gemini Flash (ex: `gemini-2.5-flash`, `gemini-1.5-flash`). *Não utilizar Gemini Pro devido ao limite estrito de 50 req/dia no Free Tier.*
+* **Cota Diária da IA (Free Tier):** 1.500 requisições/dia (RPD) e 15 requisições/minuto (RPM).
+* **Capacidade Mensal:** Entre **15.000 e 45.000 avaliações/mês** com custo zero.
+* **Consumo por Envio:** ~1.200 tokens (850-1050 tokens de entrada / 150-250 de saída).
+* **Gatilhos Apps Script:** Até ~2.160 envios/dia (limite de 90 min diários de tempo de execução).
+* **Armazenamento no Supabase:** ~100.000 cadastros acumulados no banco de 500 MB.
+
 ## Contexto e Referências
 - **Decisão:** Veja o ADR-05 em [[05 - Decisões Arquiteturais (ADRs)]]
-- **Fluxo de API:** Detalhado em [[03 - API e Serviços]]
+- **Fluxo de API e Dimensionamento:** Detalhado em [[03 - API e Serviços]]
 - **Instruções de Uso:** Consulte `forms_integration/README.md`

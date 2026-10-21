@@ -29,3 +29,9 @@ Para segurança e boas práticas (evitando deixar chaves hardcoded no código):
 ### 4. Testar a Integração
 * Para testar sem submeter o formulário real: selecione `testarComRespostaFicticia` e clique em **Executar**. Verifique a guia **Registro de Execução** para conferir a resposta do Gemini e a gravação no Supabase.
 * Em seguida, envie uma submissão real pelo formulário público e confira a nova linha refletida na tela de Triagem do aplicativo Desktop da ONG.
+
+### 5. Limites e Capacidade Operacional (Conta Gratuita da ONG)
+* **Modelo da IA:** Sempre utilize a linha Gemini Flash (ex: `gemini-2.5-flash` ou `gemini-1.5-flash`). Evite o modelo Gemini Pro, que restringe a apenas 50 requisições diárias no plano gratuito.
+* **Cota Gemini Free Tier:** 1.500 requisições/dia (RPD) e 15 requisições/minuto (RPM). Capacidade de processamento de até **45.000 cadastros/mês** com custo zero.
+* **Apps Script Free Tier:** 90 minutos de execução de gatilhos por dia (~2.160 envios/dia).
+* **Supabase Free Tier:** 500 MB de armazenamento (~100.000 cadastros completos armazenados na tabela `interessados`).
