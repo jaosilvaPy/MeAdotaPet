@@ -76,7 +76,7 @@ function onFormSubmitInstalled(e) {
     } catch (iaError) {
       Logger.log("Aviso: Falha ao chamar Gemini API: " + iaError.toString());
       resultadoIA = {
-        nivel_risco_ia_score: null,
+        nivel_risco_ia_score: 50,
         nivel_risco_ia: "Medio",
         analise_ia_detalhada: {
           resumo: "Avaliação da IA temporariamente indisponível no momento do envio. Realizar análise manual.",
@@ -105,7 +105,28 @@ function extrairRespostas(e) {
     e.response.getItemResponses().forEach(function (itemResponse) {
       const pergunta = itemResponse.getItem().getTitle();
       const resposta = itemResponse.getResponse();
-      namedValues[pergunta] = Array.isArray(resposta) ? resposta : [resposta];
+      const valores = Array.isArray(resposta) ? resposta : [resposta];
+      namedValues[pergunta] = valores;
+
+      // Se for upload de arquivo (ex: cartão de vacinação), garante que o arquivo no Google Drive
+      // tenha permissão de visualização pública por link, permitindo que o App Desktop carregue
+      // a prévia e a imagem ampliada diretamente sem bloqueios de autenticação.
+      try {
+        if (itemResponse.getItem().getType() === FormApp.ItemType.FILE_UPLOAD) {
+          valores.forEach(function (fileId) {
+            if (fileId && typeof fileId === 'string' && fileId.length >= 10) {
+              try {
+                const file = DriveApp.getFileById(fileId);
+                file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+              } catch (driveErr) {
+                Logger.log('Aviso ao ajustar permissão do arquivo ' + fileId + ': ' + driveErr.toString());
+              }
+            }
+          });
+        }
+      } catch (typeErr) {
+        // Ignora caso getType falhe ou DriveApp não esteja disponível
+      }
     });
     return namedValues;
   }

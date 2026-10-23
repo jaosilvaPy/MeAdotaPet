@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 import json
 import re
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTextBrowser,
     QTableWidget,
     QTableWidgetItem,
@@ -260,9 +261,12 @@ class FormulariosPage(QWidget):
             value = item.get("created_at")
 
             try:
-                date = datetime.fromisoformat(
+                dt = datetime.fromisoformat(
                     str(value).replace("Z", "+00:00")
-                ).date()
+                )
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                date = dt.astimezone().date()
 
                 if date == hoje:
                     novos += 1
@@ -572,70 +576,36 @@ class FormulariosPage(QWidget):
         respostas = self._get_respostas(item)
 
         janela = QDialog(self)
-
         janela.setWindowTitle(
-            "Visualizar formulário - "
-            f"{item.get('nome', 'Adotante')}"
+            f"Visualizar formulário — {item.get('nome', 'Adotante')}"
         )
-
-        janela.resize(900, 720)
+        janela.resize(980, 820)
+        janela.setMinimumSize(800, 600)
         janela.setModal(True)
 
         layout = QVBoxLayout(janela)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(20, 20, 20, 16)
         layout.setSpacing(12)
 
         header = QWidget()
-
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(2)
 
-        title = QLabel(
-            str(
-                item.get(
-                    "nome",
-                    "Adotante",
-                )
-            )
-        )
+        title = QLabel(str(item.get("nome", "Adotante")))
         title.setObjectName("dialogTitle")
-
         header_layout.addWidget(title)
 
-        protocolo = item.get(
-            "protocolo",
-            item.get(
-                "id",
-                "-",
-            ),
-        )
+        protocolo = item.get("protocolo") or item.get("id") or "-"
+        status = str(item.get("status", "não informado")).replace("_", " ").title()
 
-        status = str(
-            item.get(
-                "status",
-                "não informado",
-            )
-        )
-
-        status = status.replace(
-            "_",
-            " ",
-        ).title()
-
-        info = QLabel(
-            f"Protocolo: #{protocolo}    |    "
-            f"Status: {status}"
-        )
-
+        info = QLabel(f"Protocolo: #{protocolo}    |    Status: {status}")
         info.setObjectName("dialogSubtitle")
-
         header_layout.addWidget(info)
         layout.addWidget(header)
 
         navegador = QTextBrowser()
-
         navegador.setOpenExternalLinks(True)
-
         navegador.setStyleSheet(
             """
             QTextBrowser {
@@ -648,19 +618,11 @@ class FormulariosPage(QWidget):
             }
             """
         )
-
-        html = self._montar_formulario_html(
-            item,
-            respostas,
-        )
-
+        html = self._montar_formulario_html(item, respostas)
         navegador.setHtml(html)
+        layout.addWidget(navegador, 1)
 
-        layout.addWidget(
-            navegador,
-            1,
-        )
-
+        # Seção do Cartão de Vacinação com altura fixa/garantida para nunca ser cortada
         self._add_vaccine_card_section(janela, layout, respostas, item)
 
         botoes = QHBoxLayout()
@@ -668,6 +630,9 @@ class FormulariosPage(QWidget):
 
         fechar = QPushButton("Fechar")
         fechar.setObjectName("secondaryButton")
+        fechar.setMinimumHeight(38)
+        fechar.setMinimumWidth(100)
+        fechar.setCursor(Qt.CursorShape.PointingHandCursor)
         fechar.clicked.connect(janela.accept)
 
         botoes.addWidget(fechar)
@@ -678,6 +643,11 @@ class FormulariosPage(QWidget):
     def _add_vaccine_card_section(self, janela, layout, respostas, item):
         section = QWidget()
         section.setObjectName("cardAttachmentSection")
+        section.setMinimumHeight(140)
+        section.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Fixed,
+        )
         section_layout = QVBoxLayout(section)
         section_layout.setContentsMargins(14, 12, 14, 12)
         section_layout.setSpacing(8)
@@ -688,58 +658,65 @@ class FormulariosPage(QWidget):
 
         links = self._get_cartao_vacinacao_links(respostas, item)
         if not links:
-            missing = QLabel("Nenhum cartão de vacinação anexado")
+            missing = QLabel("Nenhum comprovante/cartão de vacinação anexado")
             missing.setObjectName("muted")
             section_layout.addWidget(missing)
-            layout.addWidget(section)
+            layout.addWidget(section, 0)
             return
 
         content = QHBoxLayout()
-        content.setSpacing(12)
+        content.setSpacing(14)
 
-        preview = QLabel("Carregando imagem...")
+        preview = QLabel("⏳ Carregando imagem...")
         preview.setObjectName("cardAttachmentPreview")
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview.setFixedSize(220, 120)
+        preview.setFixedSize(220, 110)
         preview.setWordWrap(True)
+        preview.setStyleSheet(
+            "QLabel#cardAttachmentPreview { background: #F4F2EC; border: 1px dashed #C8C3B7; "
+            "border-radius: 8px; color: #4A5750; font-size: 11px; padding: 6px; }"
+        )
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
         content.addWidget(preview)
 
         actions = QVBoxLayout()
-        open_original = QPushButton("Abrir arquivo original")
+        actions.setSpacing(8)
+
+        open_original = QPushButton("🔗 Abrir no Google Drive")
         open_original.setObjectName("secondaryButton")
+        open_original.setMinimumHeight(34)
+        open_original.setCursor(Qt.CursorShape.PointingHandCursor)
         open_original.clicked.connect(
             lambda checked=False, url=QUrl(links[0]):
             self._open_original_card(url)
         )
         actions.addWidget(open_original)
 
-        enlarge = QPushButton("Ampliar imagem")
+        enlarge = QPushButton("🔍 Ampliar imagem")
         enlarge.setObjectName("secondaryButton")
-        enlarge.setEnabled(False)
+        enlarge.setMinimumHeight(34)
+        enlarge.setCursor(Qt.CursorShape.PointingHandCursor)
         actions.addWidget(enlarge)
         actions.addStretch()
         content.addLayout(actions)
         content.addStretch()
         section_layout.addLayout(content)
-        layout.addWidget(section)
+        layout.addWidget(section, 0)
 
         image_state = {"pixmap": None}
         enlarge.clicked.connect(
             lambda checked=False:
-            self._show_card_image(image_state["pixmap"])
+            self._show_card_image(image_state["pixmap"], QUrl(links[0]))
+        )
+        preview.mousePressEvent = lambda ev: self._show_card_image(
+            image_state["pixmap"], QUrl(links[0])
         )
 
-        manager = QNetworkAccessManager(janela)
-        manager.finished.connect(
-            lambda reply:
-            self._finish_card_preview(reply, preview, enlarge, image_state)
-        )
-        manager.get(
-            QNetworkRequest(self._card_preview_url(links[0]))
-        )
+        preview_urls = self._card_preview_urls(links[0])
+        self._load_card_preview(janela, preview_urls, preview, enlarge, image_state, QUrl(links[0]))
 
-    @staticmethod
-    def _get_cartao_vacinacao_links(respostas, item=None):
+    @classmethod
+    def _get_cartao_vacinacao_links(cls, respostas, item=None):
         sources = [respostas]
         if isinstance(item, dict):
             sources.append(
@@ -750,134 +727,171 @@ class FormulariosPage(QWidget):
                 }
             )
 
+        links = []
+        vaccine_terms = ["vacin", "cartao", "carteir", "comprovante", "anexo", "arquivo"]
+
+        # Passo 1: Busca em campos que mencionam vacina / carteira / cartao / comprovante / anexo
         for source in sources:
             if not isinstance(source, dict):
                 continue
-
             for key, value in source.items():
-                normalized_key = unicodedata.normalize(
-                    "NFKD", str(key)
-                ).encode("ascii", "ignore").decode("ascii").lower()
-                normalized_key = re.sub(r"[^a-z0-9]", "", normalized_key)
-                if "cartao" not in normalized_key or "vacin" not in normalized_key:
+                norm_key = cls._clean_key(str(key))
+                if any(term in norm_key for term in vaccine_terms):
+                    values = value if isinstance(value, list) else [value]
+                    for answer in values:
+                        if isinstance(answer, dict):
+                            answer = next(
+                                (
+                                    answer[k]
+                                    for k in ("url", "file_url", "link", "id", "file_id", "fileId")
+                                    if answer.get(k)
+                                ),
+                                "",
+                            )
+                        fid = cls._extract_drive_file_id(answer)
+                        if fid:
+                            links.append(f"https://drive.google.com/file/d/{fid}/view?usp=sharing")
+                        elif isinstance(answer, str) and answer.strip().startswith("http"):
+                            links.append(answer.strip())
+
+        # Passo 2: Se ainda não encontrou, busca em QUALQUER resposta por links do Drive ou IDs de arquivos
+        if not links:
+            for source in sources:
+                if not isinstance(source, dict):
                     continue
+                for key, value in source.items():
+                    values = value if isinstance(value, list) else [value]
+                    for answer in values:
+                        fid = cls._extract_drive_file_id(answer)
+                        if fid:
+                            links.append(f"https://drive.google.com/file/d/{fid}/view?usp=sharing")
+                        elif isinstance(answer, str) and ("drive.google.com" in answer or "docs.google.com" in answer):
+                            links.append(answer.strip())
 
-                values = value if isinstance(value, list) else [value]
-                links = []
-                for answer in values:
-                    if isinstance(answer, dict):
-                        answer = next(
-                            (
-                                answer[key]
-                                for key in (
-                                    "url",
-                                    "file_url",
-                                    "link",
-                                    "id",
-                                    "file_id",
-                                    "fileId",
-                                )
-                                if answer.get(key)
-                            ),
-                            "",
-                        )
-
-                    text = str(answer or "")
-                    candidates = re.findall(
-                        r"https?://[^\s,;]+",
-                        text,
-                        re.IGNORECASE,
-                    )
-                    if not candidates and re.fullmatch(r"[A-Za-z0-9_-]{10,}", text):
-                        candidates = [text]
-
-                    for candidate in candidates:
-                        candidate = candidate.rstrip(").]}>'\"")
-                        if re.fullmatch(r"[A-Za-z0-9_-]{10,}", candidate):
-                            drive_url = QUrl("https://drive.google.com/open")
-                            query = QUrlQuery()
-                            query.addQueryItem("id", candidate)
-                            drive_url.setQuery(query)
-                            links.append(drive_url.toString())
-                            continue
-
-                        url = QUrl(candidate)
-                        if (
-                            url.isValid()
-                            and url.scheme().lower() == "https"
-                            and url.host().lower()
-                            in {
-                                "drive.google.com",
-                                "www.drive.google.com",
-                                "docs.google.com",
-                            }
-                        ):
-                            links.append(url.toString())
-
-                if links:
-                    return list(dict.fromkeys(links))
-
-        return []
+        return list(dict.fromkeys(links))
 
     @staticmethod
-    def _card_preview_url(card_url):
-        url = QUrl(card_url)
-        if url.host().lower() not in {
-            "drive.google.com",
-            "www.drive.google.com",
-        }:
-            return url
+    def _extract_drive_file_id(card_url):
+        if not card_url:
+            return None
+        text = str(card_url).strip()
 
-        file_id = QUrlQuery(url).queryItemValue("id")
-        if not file_id:
-            path_parts = url.path().split("/")
+        # 1. Se for URL do Google Drive
+        if "drive.google.com" in text or "docs.google.com" in text or "googleusercontent.com" in text:
+            url = QUrl(text)
+            file_id = QUrlQuery(url).queryItemValue("id")
+            if file_id and re.fullmatch(r"[A-Za-z0-9_-]{10,}", file_id):
+                return file_id
+
+            path_parts = [p for p in url.path().split("/") if p]
             if "d" in path_parts:
-                file_index = path_parts.index("d") + 1
-                if file_index < len(path_parts):
-                    file_id = path_parts[file_index]
-        if not re.fullmatch(r"[A-Za-z0-9_-]{10,}", file_id or ""):
-            return url
+                idx = path_parts.index("d") + 1
+                if idx < len(path_parts):
+                    fid = path_parts[idx]
+                    if re.fullmatch(r"[A-Za-z0-9_-]{10,}", fid):
+                        return fid
 
-        download_url = QUrl("https://drive.google.com/uc")
-        query = QUrlQuery()
-        query.addQueryItem("export", "download")
-        query.addQueryItem("id", file_id)
-        download_url.setQuery(query)
-        return download_url
+        # 2. Se for ID direto
+        clean_id = text.rstrip(").]}>'\"")
+        if re.fullmatch(r"[A-Za-z0-9_-]{15,}", clean_id):
+            return clean_id
 
-    @staticmethod
-    def _finish_card_preview(reply, preview, enlarge, image_state):
-        if reply.error() != QNetworkReply.NetworkError.NoError:
+        # 3. Regex para encontrar ID na string
+        m = re.search(r"[?&]id=([A-Za-z0-9_-]{15,})", text)
+        if m:
+            return m.group(1)
+        m = re.search(r"/d/([A-Za-z0-9_-]{15,})", text)
+        if m:
+            return m.group(1)
+
+        return None
+
+    @classmethod
+    def _card_preview_urls(cls, card_url):
+        file_id = cls._extract_drive_file_id(card_url)
+        if file_id:
+            thumb_url = QUrl(f"https://drive.google.com/thumbnail?id={file_id}&sz=w1200")
+            lh3_url = QUrl(f"https://lh3.googleusercontent.com/d/{file_id}")
+            uc_view = QUrl(f"https://drive.google.com/uc?export=view&id={file_id}")
+            uc_dl = QUrl(f"https://drive.google.com/uc?export=download&id={file_id}")
+            return [thumb_url, lh3_url, uc_view, uc_dl]
+
+        return [QUrl(str(card_url))]
+
+    def _load_card_preview(self, parent, urls, preview, enlarge, image_state, original_url=None):
+        if not urls:
             preview.setText(
-                "Não foi possível exibir a imagem. "
-                "Use o arquivo original."
+                "📄 Documento anexado\n"
+                "(Clique para abrir no Google Drive)"
             )
-            reply.deleteLater()
+            enlarge.setText("🌐 Abrir no navegador")
             return
 
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(bytes(reply.readAll())):
-            preview.setText(
-                "O anexo não pôde ser exibido como imagem. "
-                "Use o arquivo original."
+        current_url = urls[0]
+        remaining_urls = urls[1:]
+
+        manager = QNetworkAccessManager(parent)
+        redirect_count = {"hops": 0}
+
+        def make_request(target_url):
+            req = QNetworkRequest(target_url)
+            req.setAttribute(
+                QNetworkRequest.Attribute.RedirectPolicyAttribute,
+                QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy,
             )
+            req.setHeader(
+                QNetworkRequest.KnownHeaders.UserAgentHeader,
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            )
+            return manager.get(req)
+
+        def handle_reply(reply):
+            nonlocal remaining_urls
+            target = reply.attribute(QNetworkRequest.Attribute.RedirectionTargetAttribute)
+            if target and redirect_count["hops"] < 5:
+                redirect_count["hops"] += 1
+                new_url = reply.url().resolved(target)
+                reply.deleteLater()
+                new_reply = make_request(new_url)
+                new_reply.finished.connect(lambda: handle_reply(new_reply))
+                return
+
+            if reply.error() != QNetworkReply.NetworkError.NoError:
+                reply.deleteLater()
+                self._load_card_preview(parent, remaining_urls, preview, enlarge, image_state, original_url)
+                return
+
+            data = bytes(reply.readAll())
             reply.deleteLater()
-            return
 
-        image_state["pixmap"] = pixmap
-        preview.setText("")
-        preview.setPixmap(
-            pixmap.scaled(
-                preview.contentsRect().size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
+            trimmed = data.lstrip()[:100].lower()
+            if trimmed.startswith(b"<html") or trimmed.startswith(b"<!doctype"):
+                self._load_card_preview(parent, remaining_urls, preview, enlarge, image_state, original_url)
+                return
+
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(data):
+                self._load_card_preview(parent, remaining_urls, preview, enlarge, image_state, original_url)
+                return
+
+            image_state["pixmap"] = pixmap
+            preview.setText("")
+            preview.setPixmap(
+                pixmap.scaled(
+                    preview.contentsRect().size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
             )
-        )
-        enlarge.setEnabled(True)
-        reply.deleteLater()
+            enlarge.setText("🔍 Ampliar imagem")
 
-    def _show_card_image(self, pixmap):
+        reply = make_request(current_url)
+        reply.finished.connect(lambda: handle_reply(reply))
+
+    def _show_card_image(self, pixmap, original_url=None):
         if pixmap is None or pixmap.isNull():
+            if original_url:
+                self._open_original_card(original_url)
             return
 
         window = QDialog(self)
@@ -891,8 +905,8 @@ class FormulariosPage(QWidget):
         image = QLabel()
         factor = min(
             2.0,
-            960 / pixmap.width(),
-            720 / pixmap.height(),
+            960 / max(1, pixmap.width()),
+            720 / max(1, pixmap.height()),
         )
         image.setPixmap(
             pixmap.scaled(
@@ -906,11 +920,22 @@ class FormulariosPage(QWidget):
         viewer.setWidget(image)
         layout.addWidget(viewer)
 
+        botoes = QHBoxLayout()
+        if original_url:
+            open_ext = QPushButton("Abrir no navegador")
+            open_ext.setObjectName("secondaryButton")
+            open_ext.setCursor(Qt.CursorShape.PointingHandCursor)
+            open_ext.clicked.connect(lambda checked=False: self._open_original_card(original_url))
+            botoes.addWidget(open_ext)
+
+        botoes.addStretch()
         close = QPushButton("Fechar")
         close.setObjectName("secondaryButton")
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.clicked.connect(window.accept)
-        layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+        botoes.addWidget(close)
 
+        layout.addLayout(botoes)
         window.exec()
 
     def _open_original_card(self, url):
@@ -942,11 +967,116 @@ class FormulariosPage(QWidget):
 
         return respostas
 
+    @staticmethod
+    def _clean_key(text):
+        if not text:
+            return ""
+        text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode("ascii")
+        text = re.sub(r"[^a-zA-Z0-9\s]", " ", text.lower())
+        return " ".join(text.split())
+
+    @staticmethod
+    def _calculate_age_answer(resposta):
+        if resposta is None or resposta == "":
+            return "Não informado"
+
+        if isinstance(resposta, list):
+            if not resposta:
+                return "Não informado"
+            resposta = resposta[0]
+
+        texto = str(resposta).strip()
+        if not texto:
+            return "Não informado"
+
+        hoje = datetime.now().date()
+
+        # 1. Tentar detectar data (YYYY-MM-DD ou DD/MM/YYYY ou DD-MM-YYYY)
+        padroes = [
+            r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})",
+            r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})",
+        ]
+        for p in padroes:
+            m = re.search(p, texto)
+            if m:
+                g = m.groups()
+                try:
+                    if len(g[0]) == 4:
+                        ano, mes, dia = int(g[0]), int(g[1]), int(g[2])
+                    else:
+                        dia, mes, ano = int(g[0]), int(g[1]), int(g[2])
+
+                    if 1900 <= ano <= hoje.year and 1 <= mes <= 12 and 1 <= dia <= 31:
+                        dt_nasc = datetime(ano, mes, dia).date()
+                        idade = hoje.year - ano - ((hoje.month, hoje.day) < (mes, dia))
+                        return f"{idade} anos (nasc. {dt_nasc.strftime('%d/%m/%Y')})"
+                except (ValueError, TypeError):
+                    pass
+
+        # 2. Número puro ou com 'anos'
+        m_num = re.search(r"^\s*(\d{1,3})\s*(?:anos?)?\s*$", texto, re.IGNORECASE)
+        if m_num:
+            return f"{m_num.group(1)} anos"
+
+        return texto
+
+    @classmethod
+    def _find_answer(cls, respostas, chaves, used_keys=None):
+        if not isinstance(respostas, dict):
+            return None
+
+        # 1. Busca exata de chave
+        for chave in chaves:
+            if chave in respostas and respostas[chave] not in (None, "", []):
+                if used_keys is not None:
+                    used_keys.add(chave)
+                return respostas[chave]
+
+        # Mapeamento com chaves limpas
+        norm_map = {}
+        for k, v in respostas.items():
+            if v not in (None, "", []):
+                norm_map[cls._clean_key(k)] = (k, v)
+
+        # 2. Busca por igualdade normalizada
+        for chave in chaves:
+            clean_ch = cls._clean_key(chave)
+            if clean_ch in norm_map:
+                orig_k, val = norm_map[clean_ch]
+                if used_keys is not None:
+                    used_keys.add(orig_k)
+                return val
+
+        # 3. Busca por termos/palavras-chave contidas na pergunta
+        for chave in chaves:
+            terms = cls._clean_key(chave).split()
+            if not terms:
+                continue
+            for norm_k, (orig_k, val) in norm_map.items():
+                if all(t in norm_k for t in terms):
+                    if used_keys is not None:
+                        used_keys.add(orig_k)
+                    return val
+
+        # 4. Busca por substring se o termo chave tiver mais de 4 caracteres
+        for chave in chaves:
+            clean_ch = cls._clean_key(chave)
+            if len(clean_ch) >= 4:
+                for norm_k, (orig_k, val) in norm_map.items():
+                    if clean_ch in norm_k or norm_k in clean_ch:
+                        if used_keys is not None:
+                            used_keys.add(orig_k)
+                        return val
+
+        return None
+
     def _montar_formulario_html(
         self,
         item,
         respostas,
     ):
+        used_keys = set()
+
         secoes = [
             (
                 "1. Identificação e Contato",
@@ -954,58 +1084,70 @@ class FormulariosPage(QWidget):
                     (
                         "Nome completo",
                         [
-                            "nome_completo",
+                            "nome completo",
                             "nome",
-                            "Nome completo",
+                            "nome adotante",
                         ],
                     ),
                     (
                         "Telefone/WhatsApp",
                         [
+                            "telefone whatsapp",
                             "telefone",
                             "whatsapp",
-                            "telefone_whatsapp",
-                            "Telefone/WhatsApp",
+                            "contato",
                         ],
                     ),
                     (
                         "Email",
                         [
                             "email",
-                            "e_mail",
-                            "Email",
+                            "e mail",
+                            "endereco de e mail",
                         ],
                     ),
                     (
-                        "Idade",
+                        "Data de nascimento / Idade",
                         [
+                            "data nascimento",
+                            "data de nascimento",
+                            "nascimento",
                             "idade",
-                            "Idade",
+                            "qual sua data de nascimento",
+                            "qual a sua idade",
                         ],
                     ),
                     (
                         "Endereço",
                         [
                             "endereco",
-                            "endereço",
-                            "Endereco",
-                            "Endereço",
+                            "logradouro",
+                            "rua",
                         ],
                     ),
                     (
                         "Bairro/Cidade",
                         [
-                            "bairro_cidade",
+                            "bairro cidade",
                             "bairro",
                             "cidade",
-                            "Bairro/Cidade",
                         ],
                     ),
                     (
                         "Instagram",
                         [
                             "instagram",
-                            "Instagram",
+                            "perfil instagram",
+                            "rede social",
+                        ],
+                    ),
+                    (
+                        "Emprego / Profissão",
+                        [
+                            "emprego",
+                            "profissao",
+                            "ocupacao",
+                            "trabalho",
                         ],
                     ),
                 ],
@@ -1014,50 +1156,74 @@ class FormulariosPage(QWidget):
                 "2. Moradia",
                 [
                     (
-                        "Mora em",
+                        "Mora em:",
                         [
-                            "mora_em",
-                            "tipo_moradia",
-                            "moradia_tipo",
-                            "Mora em:",
-                            "Mora em",
+                            "mora em",
+                            "tipo moradia",
+                            "moradia tipo",
+                            "casa apartamento",
                         ],
                     ),
                     (
-                        "Sua moradia é",
+                        "Sua moradia é:",
                         [
+                            "sua moradia e",
                             "moradia",
-                            "situacao_moradia",
-                            "tipo_residencia",
-                            "Sua moradia é:",
-                            "Sua moradia é",
+                            "situacao moradia",
+                            "tipo residencia",
+                            "propria alugada",
                         ],
                     ),
                     (
                         "Se alugada, o proprietário permite animais?",
                         [
-                            "proprietario_permite_animais",
-                            "permite_animais",
-                            "autorizacao_proprietario",
-                            "Se alugada, o proprietário permite animais?",
+                            "proprietario permite",
+                            "proprietarios aceitam",
+                            "permite animais",
+                            "autorizacao proprietario",
                         ],
                     ),
                     (
                         "Sua residência é segura contra fuga do animal?",
                         [
-                            "residencia_segura",
-                            "segura_contra_fuga",
-                            "seguranca_residencia",
-                            "Sua residência é segura contra fuga do animal?",
+                            "segura contra fuga",
+                            "fuga do animal",
+                            "residencia segura",
+                            "telas protecao",
+                            "portao muro",
+                            "janelas teladas",
+                            "possui tela nas janelas",
                         ],
                     ),
                     (
                         "Tem quintal ou área externa?",
                         [
+                            "possui quintal",
+                            "tem quintal",
+                            "area externa",
+                            "quintal area",
+                            "varanda",
+                            "sobre o quintal",
                             "quintal",
-                            "area_externa",
-                            "tem_quintal",
-                            "Tem quintal ou área externa?",
+                        ],
+                    ),
+                    (
+                        "O animal viverá preso/amarrado ou restrito a canil?",
+                        [
+                            "vivera preso",
+                            "ficara amarrado",
+                            "restrito exclusivamente a um canil",
+                            "horas amarrado",
+                            "amarrado preso",
+                            "comodo da casa o animal ficara",
+                        ],
+                    ),
+                    (
+                        "Onde o animal vai dormir?",
+                        [
+                            "animal vai dormir",
+                            "onde o animalzinho ira dormir",
+                            "dormir",
                         ],
                     ),
                 ],
@@ -1068,34 +1234,43 @@ class FormulariosPage(QWidget):
                     (
                         "Quantas pessoas moram com você e todas estão de acordo com a adoção?",
                         [
-                            "pessoas_moram",
-                            "pessoas_concordam",
-                            "concordancia_familiar",
-                            "acordo_familiar",
+                            "pessoas moram",
+                            "todas estao de acordo",
+                            "todas de acordo",
+                            "concordancia familiar",
+                            "acordo familiar",
+                            "reside com quantas pessoas",
+                            "quem sao estao de acordo",
                         ],
                     ),
                     (
                         "Detalhes sobre a convivência familiar",
                         [
-                            "detalhes_familia",
-                            "observacao_familia",
-                            "observacoes_familia",
+                            "detalhes familia",
+                            "observacao familia",
+                            "trabalham qual a profissao",
+                            "passara a maioria do tempo",
+                            "convivencia familiar",
+                            "adaptacao do animal",
                         ],
                     ),
                     (
                         "Há crianças, idosos ou pessoas alérgicas a animais na sua casa?",
                         [
-                            "criancas_idosos_alergicos",
-                            "criancas_idosos_alergias",
+                            "criancas idosos alergicos",
+                            "tem criancas em casa",
+                            "mora com idosos",
+                            "algum morador da residencia e alergico",
+                            "alergico",
                             "alergias",
-                            "criancas_idosos",
                         ],
                     ),
                     (
                         "Quem será o responsável financeiro pelo animal?",
                         [
-                            "responsavel_financeiro",
-                            "responsavel_pelo_animal",
+                            "responsavel financeiro",
+                            "responsavel pelo animal",
+                            "quem sera o responsavel financeiro",
                         ],
                     ),
                 ],
@@ -1106,19 +1281,25 @@ class FormulariosPage(QWidget):
                     (
                         "Já teve outros animais? O que houve com eles?",
                         [
-                            "experiencia_animais",
-                            "ja_teve_animais",
-                            "historico_animais",
-                            "experiencia_com_animais",
+                            "ja teve outros animais",
+                            "teve outros animais",
+                            "houve com os seus antigos animais",
+                            "houve com eles",
+                            "experiencia animais",
+                            "eram vacinados",
+                            "eram castrados",
+                            "tiveram filhotes",
                         ],
                     ),
                     (
                         "Atualmente tem outros animais? Quantos e quais espécies?",
                         [
-                            "animais_atualmente",
-                            "outros_animais",
-                            "quantidade_animais",
-                            "animais_atuais",
+                            "atualmente tem outros animais",
+                            "atualmente voce tem outros animais",
+                            "outros animais em casa",
+                            "quais especies de animais que ja teve",
+                            "quantos",
+                            "outros animais",
                         ],
                     ),
                 ],
@@ -1129,18 +1310,32 @@ class FormulariosPage(QWidget):
                     (
                         "Quantas horas por dia o animal ficará sozinho?",
                         [
-                            "horas_animal_sozinho",
-                            "tempo_sozinho",
-                            "horas_sozinho",
+                            "horas por dia o animal ficara sozinho",
+                            "quanto tempo o animal ficara sozinho",
+                            "tempo sozinho",
+                            "horas sozinho",
+                            "animal ficara sozinho",
                         ],
                     ),
                     (
                         "Tem veículo ou outro meio de levar o animal ao veterinário rapidamente em uma emergência?",
                         [
-                            "veiculo_emergencia",
-                            "meio_transporte",
-                            "transporte_veterinario",
-                            "transporte_emergencia",
+                            "veiculo",
+                            "transporte do animal",
+                            "levar ao veterinario",
+                            "levar o animalzinho imediatamente ao veterinario",
+                            "emergencia veterinario",
+                            "dirige",
+                        ],
+                    ),
+                    (
+                        "Como serão os passeios do animal?",
+                        [
+                            "como serao os passeios",
+                            "em relacao aos passeios",
+                            "passeios",
+                            "passear",
+                            "conseguem passear",
                         ],
                     ),
                 ],
@@ -1151,27 +1346,30 @@ class FormulariosPage(QWidget):
                     (
                         "Que tipo de animal você quer adotar?",
                         [
-                            "tipo_animal",
-                            "tipo_animal_adotar",
-                            "animal_desejado",
-                            "tipo_adocao",
+                            "tipo de animal",
+                            "tipo de adocao",
+                            "animal desejado",
+                            "interesse de adotar",
+                            "destino seria o animal",
                         ],
                     ),
                     (
                         "Já viu um animal específico nas redes sociais que te interessou?",
                         [
-                            "animal_especifico",
-                            "animal_interesse",
-                            "animal_redes_sociais",
-                            "animal_especifico_interesse",
+                            "ja viu um animal especifico",
+                            "animal especifico",
+                            "animal de interesse",
+                            "redes sociais que te interessou",
+                            "ja esta interessado em algum animal",
                         ],
                     ),
                     (
                         "Pretende castrar o animal?",
                         [
-                            "pretende_castrar",
-                            "castrar",
+                            "pretende castrar",
                             "castracao",
+                            "pretende por o animalzinho para ter filhotes",
+                            "castrar",
                         ],
                     ),
                 ],
@@ -1182,19 +1380,30 @@ class FormulariosPage(QWidget):
                     (
                         "Qual valor mensal você consegue reservar para os cuidados do animal?",
                         [
-                            "valor_mensal",
-                            "valor_mensal_cuidados",
-                            "orcamento_mensal",
-                            "valor_cuidados",
+                            "valor mensal",
+                            "quantia mensal",
+                            "reserva mensal",
+                            "orcamento mensal",
+                            "cuidados do animal mensalmente",
                         ],
                     ),
                     (
                         "Tem veterinário de confiança ou conhece planos de saúde pet?",
                         [
-                            "veterinario_confianca",
-                            "plano_saude_pet",
-                            "veterinario_plano",
+                            "veterinario de confianca",
+                            "planos de saude pet",
                             "veterinario",
+                            "plano saude",
+                        ],
+                    ),
+                    (
+                        "Cuidados adicionais e alimentação",
+                        [
+                            "quais vacinas ira dar",
+                            "como pretende alimentar",
+                            "remedio de verme",
+                            "frequencia leva para o veterinario",
+                            "alimentacao",
                         ],
                     ),
                 ],
@@ -1205,20 +1414,25 @@ class FormulariosPage(QWidget):
                     (
                         "Por que você quer adotar um animal agora?",
                         [
-                            "motivo_adocao",
-                            "porque_adotar",
-                            "por_que_adotar",
-                            "motivo",
+                            "o que motivou o desejo de adotar",
+                            "por que voce quer adotar",
+                            "motivo adocao",
+                            "destino seria o animal",
+                            "por que quer adotar",
                         ],
                     ),
                     (
                         "Se o animal tivesse um comportamento inesperado ou ficasse doente com um tratamento caro, como você agiria?",
                         [
-                            "comportamento_inesperado",
-                            "tratamento_caro",
-                            "como_agiria",
-                            "situacao_dificil",
-                            "comportamento_do_animal",
+                            "reacao caso o animal tivesse um comportamento inesperado",
+                            "comportamento inesperado",
+                            "tratamento veterinario de custo alto",
+                            "tratamento caro",
+                            "doenca grave",
+                            "calazar cinomose",
+                            "devolveria o animal em alguma circunstancia",
+                            "mordesse arranhasse",
+                            "como agiria",
                         ],
                     ),
                 ],
@@ -1229,11 +1443,11 @@ class FormulariosPage(QWidget):
                     (
                         "Consentimento para tratamento dos dados",
                         [
-                            "consentimento_lgpd",
-                            "lgpd",
+                            "declaracao lgpd",
                             "consentimento",
-                            "aceite_lgpd",
-                            "autorizacao_lgpd",
+                            "autorizo o tratamento",
+                            "lgpd",
+                            "condicoes da minha residencia informadas acima",
                         ],
                     ),
                 ],
@@ -1246,52 +1460,61 @@ class FormulariosPage(QWidget):
             """
             <style>
                 body {
-                    font-family: Arial;
+                    font-family: 'Segoe UI', Arial, sans-serif;
                     color: #1F2924;
-                }
-
-                .section {
-                    margin-top: 20px;
-                    margin-bottom: 20px;
-                }
-
-                .section-title {
-                    color: #2F5D50;
-                    font-size: 17px;
-                    font-weight: bold;
-                    padding-bottom: 8px;
-                    border-bottom: 2px solid #E6E2D8;
-                    margin-bottom: 15px;
-                }
-
-                .question {
-                    color: #1F2924;
-                    font-size: 13px;
-                    font-weight: bold;
-                    margin-top: 12px;
-                    margin-bottom: 4px;
-                }
-
-                .answer {
-                    color: #4A5750;
-                    background: #FCFBF8;
-                    border: 1px solid #E6E2D8;
-                    border-radius: 10px;
-                    padding: 9px;
-                    margin-bottom: 10px;
-                }
-
-                .empty {
-                    color: #6E7B73;
-                    font-style: italic;
                 }
 
                 .header-card {
                     background: #FCFBF8;
                     border: 1px solid #E6E2D8;
-                    border-radius: 12px;
-                    padding: 12px;
+                    border-radius: 10px;
+                    padding: 14px 18px;
                     margin-bottom: 20px;
+                    font-size: 13px;
+                    line-height: 1.8;
+                }
+
+                .header-card b {
+                    color: #2F5D50;
+                }
+
+                .section {
+                    margin-bottom: 22px;
+                }
+
+                .section-title {
+                    color: #2F5D50;
+                    font-size: 14px;
+                    font-weight: 800;
+                    border-bottom: 2px solid #E3EFEA;
+                    padding-bottom: 5px;
+                    margin-bottom: 12px;
+                }
+
+                .question {
+                    color: #1F2924;
+                    font-size: 13px;
+                    font-weight: 700;
+                    margin-top: 10px;
+                    margin-bottom: 3px;
+                }
+
+                .answer {
+                    background: #FAF9F5;
+                    border-radius: 6px;
+                    padding: 8px 12px;
+                    font-size: 12px;
+                    color: #374151;
+                    line-height: 1.5;
+                    border-left: 3px solid #2F5D50;
+                    margin-bottom: 8px;
+                }
+
+                .answer.empty {
+                    background: #F9FAFB;
+                    color: #9CA3AF;
+                    font-style: italic;
+                    border-left: 3px solid #D1D5DB;
                 }
             </style>
             """
@@ -1347,11 +1570,7 @@ class FormulariosPage(QWidget):
         html.append("</div>")
 
         for titulo, campos in secoes:
-
-            html.append(
-                '<div class="section">'
-            )
-
+            html.append('<div class="section">')
             html.append(
                 '<div class="section-title">'
                 + self._html_escape(titulo)
@@ -1359,17 +1578,52 @@ class FormulariosPage(QWidget):
             )
 
             for pergunta, chaves in campos:
+                # Tratamentos especiais para combinar perguntas separadas do Google Forms
+                resposta_formatada = "Não informado"
 
-                resposta = self._find_answer(
-                    respostas,
-                    chaves,
-                )
+                if "pessoas moram com você e todas estão de acordo" in pergunta.lower():
+                    v_moram = self._find_answer(respostas, ["quantas pessoas moram com voce", "pessoas moram"], used_keys)
+                    v_acordo = self._find_answer(respostas, ["todas estao de acordo", "de acordo com a adocao"], used_keys)
+                    if v_moram and v_acordo:
+                        resposta_formatada = f"Moram: {self._format_answer(v_moram)} | De acordo com a adoção: {self._format_answer(v_acordo)}"
+                    elif v_moram or v_acordo:
+                        resposta_formatada = self._format_answer(v_moram or v_acordo)
+                    else:
+                        ans_direct = self._find_answer(respostas, chaves, used_keys)
+                        resposta_formatada = self._format_answer(ans_direct)
 
-                resposta_formatada = (
-                    self._format_answer(
-                        resposta
-                    )
-                )
+                elif "crianças, idosos ou pessoas alérgicas" in pergunta.lower():
+                    ans_direct = self._find_answer(respostas, chaves, used_keys)
+                    if ans_direct:
+                        resposta_formatada = self._format_answer(ans_direct)
+                    else:
+                        v_cri = self._find_answer(respostas, ["tem criancas em casa", "criancas"], used_keys)
+                        v_idosos = self._find_answer(respostas, ["mora com idosos", "idosos"], used_keys)
+                        v_alerg = self._find_answer(respostas, ["algum morador da residencia e alergico", "alergico", "alergias"], used_keys)
+                        partes = []
+                        if v_cri: partes.append(f"Crianças: {self._format_answer(v_cri)}")
+                        if v_idosos: partes.append(f"Idosos: {self._format_answer(v_idosos)}")
+                        if v_alerg: partes.append(f"Alérgicos: {self._format_answer(v_alerg)}")
+                        if partes:
+                            resposta_formatada = " | ".join(partes)
+
+                elif "comportamento inesperado ou ficasse doente" in pergunta.lower():
+                    v_comp = self._find_answer(respostas, ["reacao caso o animal tivesse um comportamento inesperado", "comportamento inesperado"], used_keys)
+                    v_trat = self._find_answer(respostas, ["tratamento veterinario de custo alto", "tratamento caro", "calazar cinomose"], used_keys)
+                    if v_comp and v_trat:
+                        resposta_formatada = f"Comportamento inesperado: {self._format_answer(v_comp)}\nTratamento veterinário: {self._format_answer(v_trat)}"
+                    elif v_comp or v_trat:
+                        resposta_formatada = self._format_answer(v_comp or v_trat)
+                    else:
+                        ans_direct = self._find_answer(respostas, chaves, used_keys)
+                        resposta_formatada = self._format_answer(ans_direct)
+
+                else:
+                    resposta = self._find_answer(respostas, chaves, used_keys)
+                    if "idade" in pergunta.lower() or "nascimento" in pergunta.lower():
+                        resposta_formatada = self._calculate_age_answer(resposta)
+                    else:
+                        resposta_formatada = self._format_answer(resposta)
 
                 html.append(
                     '<div class="question">'
@@ -1378,68 +1632,59 @@ class FormulariosPage(QWidget):
                 )
 
                 if resposta_formatada == "Não informado":
-
                     html.append(
                         '<div class="answer empty">'
                         "Não informado"
                         "</div>"
                     )
-
                 else:
-
                     html.append(
                         '<div class="answer">'
-                        + self._html_escape_multiline(
-                            resposta_formatada
-                        )
+                        + self._html_escape_multiline(resposta_formatada)
                         + "</div>"
                     )
 
             html.append("</div>")
 
+        # Coleta dinamicamente quaisquer outras perguntas preenchidas no formulário que não caíram nas seções acima
+        outras_perguntas = []
+        if isinstance(respostas, dict):
+            for orig_k, orig_v in respostas.items():
+                if orig_k not in used_keys and orig_v not in (None, "", []):
+                    clean_k = self._clean_key(orig_k)
+                    # Ignora se for o anexo do cartão de vacinação (já tem seção destacada)
+                    is_vaccine = any(t in clean_k for t in ["vacin", "carteir", "cartao", "comprovante"]) and self._extract_drive_file_id(orig_v)
+                    if not is_vaccine:
+                        outras_perguntas.append((orig_k, orig_v))
+
+        if outras_perguntas:
+            html.append('<div class="section">')
+            html.append('<div class="section-title">Outras Perguntas e Respostas do Formulário</div>')
+            for pergunta_extra, valor_extra in outras_perguntas:
+                fmt_valor = self._format_answer(valor_extra)
+                html.append(
+                    '<div class="question">'
+                    + self._html_escape(pergunta_extra)
+                    + "</div>"
+                )
+                if fmt_valor == "Não informado":
+                    html.append(
+                        '<div class="answer empty">'
+                        "Não informado"
+                        "</div>"
+                    )
+                else:
+                    html.append(
+                        '<div class="answer">'
+                        + self._html_escape_multiline(fmt_valor)
+                        + "</div>"
+                    )
+            html.append("</div>")
+
         return "".join(html)
 
     @staticmethod
-    def _find_answer(
-        respostas,
-        chaves,
-    ):
-        for chave in chaves:
-            if chave in respostas:
-                return respostas[chave]
-
-        normalizadas = {}
-
-        for chave, valor in respostas.items():
-
-            chave_normalizada = (
-                str(chave)
-                .strip()
-                .lower()
-                .replace(" ", "_")
-                .replace("-", "_")
-            )
-
-            normalizadas[chave_normalizada] = valor
-
-        for chave in chaves:
-
-            chave_normalizada = (
-                str(chave)
-                .strip()
-                .lower()
-                .replace(" ", "_")
-                .replace("-", "_")
-            )
-
-            if chave_normalizada in normalizadas:
-                return normalizadas[chave_normalizada]
-
-        return None
-
-    @staticmethod
     def _format_answer(resposta):
-
         if resposta is None:
             return "Não informado"
 
@@ -1450,24 +1695,21 @@ class FormulariosPage(QWidget):
             return "Sim" if resposta else "Não"
 
         if isinstance(resposta, list):
-
             if not resposta:
                 return "Não informado"
-
             return ", ".join(
                 str(valor)
                 for valor in resposta
             )
 
         if isinstance(resposta, dict):
-
             if not resposta:
                 return "Não informado"
-
             partes = [f"{k}: {v}" for k, v in resposta.items()]
             return ", ".join(partes)
 
         return str(resposta)
+
     def _set_status(self, target):
         self.selected_status = target
         for value, button in self.status_buttons.items():
@@ -1519,7 +1761,10 @@ class FormulariosPage(QWidget):
             return "Data não informada"
         try:
             dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-            return dt.strftime("%d/%m/%Y às %H:%M")
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            local_dt = dt.astimezone()
+            return local_dt.strftime("%d/%m/%Y às %H:%M")
         except (ValueError, TypeError):
             return str(value)
 

@@ -3,7 +3,8 @@ from components.home_dialogs import (
     show_schedule_interview_dialog,
     show_view_record_dialog,
 )
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+import logging
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -89,7 +90,7 @@ class DashboardHome(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        week_ago = datetime.now() - timedelta(days=7)
+        week_ago = datetime.now(timezone.utc) - timedelta(days=7)
 
         cards = [
             (
@@ -127,8 +128,12 @@ class DashboardHome(QWidget):
             ),
             (
                 "Aprovacoes no mes",
-                sum(self._get_ia_classification(
-                    i.get("nivel_risco_ia_score", 50)) == "Aprovado" for i in self.data),
+                sum(
+                    self._get_ia_classification(
+                        i.get("nivel_risco_ia_score")
+                    ) == "Aprovado"
+                    for i in self.data
+                ),
                 "meta 12",
                 "✓",
                 "#F6E5DF",
@@ -259,11 +264,19 @@ class DashboardHome(QWidget):
         try:
             # Puxa os dados centralizados do mock/supabase
             self.data = listar_interessados() or []
-        except Exception:
+        except Exception as error:
+            logging.error("Erro ao listar interessados na Home: %s", error)
             self.data = []
 
-        self._render_kpis()
-        self._render_cards()
+        try:
+            self._render_kpis()
+        except Exception as error:
+            logging.error("Erro ao renderizar KPIs da Home: %s", error)
+
+        try:
+            self._render_cards()
+        except Exception as error:
+            logging.error("Erro ao renderizar cards da Home: %s", error)
 
     # =========================================================
     # RENDERIZAÇÃO DOS CARDS
@@ -344,23 +357,47 @@ class DashboardHome(QWidget):
         # ---------------------------------------------
         # 2. Risk Badge (IA)
         # ---------------------------------------------
-        score = item.get("nivel_risco_ia_score", 50)
-
-        if score <= 30:
-            bg_color = "#FECACA"
-            text_color = "#B91C1C"
-            bar_color = "#EF4444"
-            status_text = "🐾 ALTO RISCO"
-        elif score <= 70:
-            bg_color = "#FDE68A"
-            text_color = "#B45309"
-            bar_color = "#F59E0B"
-            status_text = "🐾 MÉDIO"
+        raw_score = item.get("nivel_risco_ia_score")
+        if raw_score is None:
+            has_score = False
+            score = 50
+            bg_color = "#E0E7FF"
+            text_color = "#3730A3"
+            bar_color = "#6366F1"
+            status_text = "🐾 EM ANÁLISE"
+            score_text = "Pendente"
         else:
-            bg_color = "#A7F3D0"
-            text_color = "#047857"
-            bar_color = "#10B981"
-            status_text = "🐾 COMPATÍVEL"
+            try:
+                score = int(raw_score)
+                has_score = True
+            except (ValueError, TypeError):
+                has_score = False
+                score = 50
+
+            if not has_score:
+                bg_color = "#E0E7FF"
+                text_color = "#3730A3"
+                bar_color = "#6366F1"
+                status_text = "🐾 EM ANÁLISE"
+                score_text = "Pendente"
+            elif score <= 30:
+                bg_color = "#FECACA"
+                text_color = "#B91C1C"
+                bar_color = "#EF4444"
+                status_text = "🐾 ALTO RISCO"
+                score_text = f"{score}/100"
+            elif score <= 70:
+                bg_color = "#FDE68A"
+                text_color = "#B45309"
+                bar_color = "#F59E0B"
+                status_text = "🐾 MÉDIO"
+                score_text = f"{score}/100"
+            else:
+                bg_color = "#A7F3D0"
+                text_color = "#047857"
+                bar_color = "#10B981"
+                status_text = "🐾 COMPATÍVEL"
+                score_text = f"{score}/100"
 
         risk_box = QFrame()
         risk_box.setStyleSheet(
@@ -373,7 +410,7 @@ class DashboardHome(QWidget):
         lbl_status.setStyleSheet(
             f"color: {text_color}; font-weight: bold; font-size: 12px; border: none;")
 
-        lbl_score = QLabel(f"{score}/100")
+        lbl_score = QLabel(score_text)
         lbl_score.setStyleSheet(
             f"color: {text_color}; font-weight: bold; font-size: 14px; border: none;")
 
@@ -559,9 +596,15 @@ class DashboardHome(QWidget):
 
     @staticmethod
     def _get_ia_classification(score_value):
-        if score_value <= 30:
+        if score_value is None:
+            return "Em análise"
+        try:
+            score = int(score_value)
+        except (ValueError, TypeError):
+            return "Em análise"
+        if score <= 30:
             return "Recusado"
-        elif score_value <= 70:
+        elif score <= 70:
             return "Em análise"
         else:
             return "Aprovado"
@@ -579,10 +622,16 @@ class DashboardHome(QWidget):
 
         # Passo 2: Adicionar na grade apenas os cards que passam no filtro, um ao lado do outro
         for item, card_widget in self.cards_refs:
-            score = item.get("nivel_risco_ia_score", 50)
+            raw_score = item.get("nivel_risco_ia_score")
+            try:
+                score = int(raw_score) if raw_score is not None else None
+            except (ValueError, TypeError):
+                score = None
 
             if self.selected_risk == "todos":
                 risk_match = True
+            elif score is None:
+                risk_match = (self.selected_risk == "medio")
             elif self.selected_risk == "baixo":
                 risk_match = score > 70
             elif self.selected_risk == "medio":
@@ -623,10 +672,18 @@ class DashboardHome(QWidget):
 
     @staticmethod
     def _parse_date(value):
+        if not value:
+            return datetime.min.replace(tzinfo=timezone.utc)
         try:
-            return datetime.fromisoformat(str(value))
-        except ValueError:
-            return datetime.min
+            clean_value = str(value).replace("Z", "+00:00")
+            dt = datetime.fromisoformat(clean_value)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            else:
+                dt = dt.astimezone(timezone.utc)
+            return dt
+        except (ValueError, TypeError):
+            return datetime.min.replace(tzinfo=timezone.utc)
 
 
 HomePage = DashboardHome

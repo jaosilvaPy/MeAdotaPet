@@ -7,7 +7,8 @@ Desenvolver e configurar o script de automação (webhook) que avaliará as resp
 - [x] Criar a tabela `interessados` no banco de dados Supabase com suporte aos campos de IA (`nivel_risco_ia_score`, `nivel_risco_ia`, `analise_ia_detalhada`) conforme [[08 - Dicionário de Dados]].
 - [x] Desenvolver o código JavaScript (`forms_integration/supabase_webhook.js`) para capturar o evento `onSubmit` (direto no formulário ou na planilha).
 - [x] Integrar a avaliação automatizada via Gemini API com schema estrito nas 3 dimensões (Estrutural, Financeira, Emocional/Comportamental).
-- [x] Estruturar a requisição `HTTP POST` para a API REST do Supabase (`/rest/v1/interessados`) contendo as respostas brutas e o parecer da IA.
+- [x] Estruturar a requisição HTTP POST para a API REST do Supabase (/rest/v1/interessados) contendo as respostas brutas e o parecer da IA.
+- [x] Ajustar permissões públicas de visualização para anexos do Google Drive (Cartão de Vacinação).
 - [ ] Gerar as credenciais de acesso (`anon key` e URL do projeto) no painel do Supabase.
 - [ ] Obter a chave de API do Gemini (`GEMINI_API_KEY`) no Google AI Studio.
 - [ ] Colar o código no Apps Script do formulário e salvar as chaves nas Propriedades do Script.

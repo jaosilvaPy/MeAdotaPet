@@ -30,7 +30,12 @@ Para segurança e boas práticas (evitando deixar chaves hardcoded no código):
 * Para testar sem submeter o formulário real: selecione `testarComRespostaFicticia` e clique em **Executar**. Verifique a guia **Registro de Execução** para conferir a resposta do Gemini e a gravação no Supabase.
 * Em seguida, envie uma submissão real pelo formulário público e confira a nova linha refletida na tela de Triagem do aplicativo Desktop da ONG.
 
-### 5. Limites e Capacidade Operacional (Conta Gratuita da ONG)
+### 5. Configuração de Arquivos Anexados (Cartão de Vacinação)
+Quando o formulário contém upload de arquivos, o Google Forms cria automaticamente uma pasta no Google Drive do criador do formulário (ex.: `Formulário (File responses)`).
+* **Para novas submissões:** O webhook atualizado ajusta automaticamente a permissão dos arquivos para visualização com link.
+* **Para arquivos já recebidos:** No Google Drive, localize a pasta de respostas de arquivos do formulário, clique com o botão direito em **Compartilhar** e configure o **Acesso geral** para **Qualquer pessoa com o link (Leitor)**. Isso permite que o aplicativo Desktop baixe e exiba as miniaturas e ampliações de imagens e PDFs dos comprovantes diretamente.
+
+### 6. Limites e Capacidade Operacional (Conta Gratuita da ONG)
 * **Modelo da IA:** Sempre utilize a linha Gemini Flash (ex: `gemini-2.5-flash` ou `gemini-1.5-flash`). Evite o modelo Gemini Pro, que restringe a apenas 50 requisições diárias no plano gratuito.
 * **Cota Gemini Free Tier:** 1.500 requisições/dia (RPD) e 15 requisições/minuto (RPM). Capacidade de processamento de até **45.000 cadastros/mês** com custo zero.
 * **Apps Script Free Tier:** 90 minutos de execução de gatilhos por dia (~2.160 envios/dia).
