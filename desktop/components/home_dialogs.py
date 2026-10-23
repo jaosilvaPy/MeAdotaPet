@@ -156,8 +156,13 @@ def show_view_record_dialog(parent, item):
         """
     )
 
-    score = item.get("nivel_risco_ia_score", 50)
-    nivel = item.get("nivel_risco_ia", "Médio")
+    raw_score = item.get("nivel_risco_ia_score")
+    try:
+        score = int(raw_score) if raw_score is not None else None
+    except (ValueError, TypeError):
+        score = None
+
+    nivel = item.get("nivel_risco_ia") or ("Pendente" if score is None else "Médio")
 
     analise_ia = item.get("analise_ia_detalhada", {
         "resumo": "Análise pendente. A Inteligência Artificial ainda não gerou o parecer para as respostas deste formulário.",
@@ -165,12 +170,18 @@ def show_view_record_dialog(parent, item):
         "pontos_negativos": ["Aguardando processamento da IA..."]
     })
 
-    if score <= 30:
+    if score is None:
+        cor_score = "#6E7B73"
+        score_display = f"Pendente - Risco {nivel}"
+    elif score <= 30:
         cor_score = "#B83B2B"
+        score_display = f"{score}/100 - Risco {nivel}"
     elif score <= 70:
         cor_score = "#8C3F27"
+        score_display = f"{score}/100 - Risco {nivel}"
     else:
         cor_score = "#2F5D50"
+        score_display = f"{score}/100 - Risco {nivel}"
 
     html = []
     html.append(
@@ -197,7 +208,7 @@ def show_view_record_dialog(parent, item):
     html.append(
         f"<div class='card-score'>"
         f"  <div style='color: #6E7B73; font-size: 13px; font-weight: bold; text-transform: uppercase;'>Nível de Risco Identificado</div>"
-        f"  <div class='score-text' style='color: {cor_score};'>{score}/100 - Risco {nivel}</div>"
+        f"  <div class='score-text' style='color: {cor_score};'>{score_display}</div>"
         f"</div>"
     )
 

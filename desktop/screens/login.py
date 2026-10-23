@@ -385,51 +385,6 @@ class LoginPage(QWidget):
                 .execute()
             )
             profile_data = profile_response.data or []
-            if not profile_data:
-                logging.warning(
-                    "Usuário %s autenticado no Auth, mas sem linha em usuarios_ong.",
-                    result.user.id,
-                )
-                self._show_error(
-                    "Usuário autenticado, mas seu perfil não foi localizado na tabela 'usuarios_ong'. "
-                    "Contate o administrador da ONG para cadastrar seus dados de acesso."
-                )
-                try:
-                    supabase.auth.sign_out()
-                except Exception:
-                    pass
-                return
-
-            profile = profile_data[0]
-            if profile.get("ativo") is False:
-                self._show_error(
-                    "Sua conta está desativada. Entre em contato com a Administração da ONG."
-                )
-                try:
-                    supabase.auth.sign_out()
-                except Exception:
-                    pass
-                return
-
-            role = str(profile.get("role") or "").strip().lower()
-            nome = profile.get("nome") or (
-                result.user.email.split("@", 1)[0] if result.user.email else "Funcionário"
-            )
-            cargo = profile.get("cargo") or ("Administrador(a)" if role == "admin" else "Atendente")
-
-            self.on_success(
-                {
-                    "id": str(result.user.id),
-                    "email": result.user.email,
-                    "nome": nome,
-                    "cargo": cargo,
-                    "role": role,
-                    "ativo": profile.get("ativo", True),
-                    "deve_redefinir_senha": bool(profile.get("deve_redefinir_senha", False)),
-                }
-            )
-            return
-
         except Exception as error:
             logging.error("Falha ao consultar perfil na tabela usuarios_ong: %s", error)
             self._show_error(
@@ -441,6 +396,56 @@ class LoginPage(QWidget):
             except Exception:
                 pass
             return
+
+        if not profile_data:
+            logging.warning(
+                "Usuário %s autenticado no Auth, mas sem linha em usuarios_ong.",
+                result.user.id,
+            )
+            self._show_error(
+                "Usuário autenticado, mas seu perfil não foi localizado na tabela 'usuarios_ong'. "
+                "Contate o administrador da ONG para cadastrar seus dados de acesso."
+            )
+            try:
+                supabase.auth.sign_out()
+            except Exception:
+                pass
+            return
+
+        profile = profile_data[0]
+        if profile.get("ativo") is False:
+            self._show_error(
+                "Sua conta está desativada. Entre em contato com a Administração da ONG."
+            )
+            try:
+                supabase.auth.sign_out()
+            except Exception:
+                pass
+            return
+
+        role = str(profile.get("role") or "").strip().lower()
+        nome = profile.get("nome") or (
+            result.user.email.split("@", 1)[0] if result.user.email else "Funcionário"
+        )
+        cargo = profile.get("cargo") or ("Administrador(a)" if role == "admin" else "Atendente")
+
+        usuario_autenticado = {
+            "id": str(result.user.id),
+            "email": result.user.email,
+            "nome": nome,
+            "cargo": cargo,
+            "role": role,
+            "ativo": profile.get("ativo", True),
+            "deve_redefinir_senha": bool(profile.get("deve_redefinir_senha", False)),
+        }
+
+        try:
+            self.on_success(usuario_autenticado)
+        except Exception as error:
+            logging.error("Erro ao inicializar o painel principal após login: %s", error, exc_info=True)
+            self._show_error(
+                "Erro ao abrir a tela principal do sistema. Verifique os logs da aplicação."
+            )
 
     # =========================================================
     # ERRO

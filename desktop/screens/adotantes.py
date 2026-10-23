@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import html
 import json
 import logging
@@ -664,11 +664,13 @@ class AdotantesPage(QWidget):
             return "-"
 
         try:
-            date = datetime.fromisoformat(
+            dt = datetime.fromisoformat(
                 str(value).replace("Z", "+00:00")
             )
-
-            return date.strftime("%d/%m/%Y")
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            local_dt = dt.astimezone()
+            return local_dt.strftime("%d/%m/%Y")
 
         except (ValueError, TypeError):
             return str(value)[:10].replace("-", "/")

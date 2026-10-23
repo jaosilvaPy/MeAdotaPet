@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -565,10 +565,13 @@ class AdminPage(QWidget):
         if not value:
             return "—"
         try:
-            parsed_date = date.fromisoformat(
-                str(value).replace("Z", "+00:00")[:10]
+            dt = datetime.fromisoformat(
+                str(value).replace("Z", "+00:00")
             )
-            return parsed_date.strftime("%d/%m/%Y")
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            local_dt = dt.astimezone()
+            return local_dt.strftime("%d/%m/%Y")
         except (TypeError, ValueError):
             return str(value)[:10].replace("-", "/")
 
