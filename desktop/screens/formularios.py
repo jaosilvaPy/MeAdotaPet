@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from services.interessados_service import (
     atualizar_status_interessado,
     listar_interessados,
+    resolver_dados_animal,
 )
 
 class FormulariosPage(QWidget):
@@ -329,9 +330,10 @@ class FormulariosPage(QWidget):
                 self._person_cell(item),
             )
 
+            pet_nome, pet_detalhe, _ = resolver_dados_animal(item)
             animal = QLabel(
-                f"{item.get('animal_interesse', 'Não informado')}\n"
-                f"{item.get('animal_detalhes', 'Perfil não informado')}"
+                f"{pet_nome}\n"
+                f"{pet_detalhe}"
             )
 
             animal.setObjectName("muted")
