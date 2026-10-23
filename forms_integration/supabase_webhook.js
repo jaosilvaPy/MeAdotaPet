@@ -213,6 +213,59 @@ function avaliarComGemini(respostasTexto, tentativa) {
   return JSON.parse(json.candidates[0].content.parts[0].text);
 }
 
+// ===== EXTRAÇÃO DOS DADOS DO PET (TIPO E ANIMAL DE INTERESSE) =====
+function extrairDadosPet(namedValues) {
+  const getValor = (termos) => {
+    for (const termo of termos) {
+      for (const k in namedValues) {
+        if (k.toLowerCase().includes(termo.toLowerCase()) && namedValues[k] && namedValues[k][0]) {
+          const v = String(namedValues[k][0]).trim();
+          if (v) return v;
+        }
+      }
+    }
+    return '';
+  };
+
+  // 1. Tipo de animal selecionado no formulário (ex: "Cachorro adulto", "Gato filhote", "Sem preferência")
+  const tipoAnimal = getValor([
+    'que tipo de animal',
+    'tipo de animal'
+  ]);
+
+  // 2. Animal específico visto nas redes sociais
+  const animalEspecifico = getValor([
+    'animal específico',
+    'animal especifico',
+    'viu nas redes sociais',
+    'redes sociais que te interessou',
+    'interessado em algum animal'
+  ]);
+
+  const respostasSemPreferencia = [
+    'não', 'nao', 'n', 'nenhum', 'nenhuma', 'nada', 'ninguém', 'ninguem',
+    'não tenho', 'nao tenho', 'não sei', 'nao sei', 'não vi', 'nao vi',
+    'sem preferência', 'sem preferencia', 'tanto faz', 'qualquer um', 'qualquer',
+    'sim', 's', 'nenhum específico', 'nenhum especifico'
+  ];
+
+  const limpoEspecifico = animalEspecifico.toLowerCase().replace(/[^a-z0-9áàâãéèêíïóôõöúçñ\s]/gi, '').trim();
+  const temEspecifico = animalEspecifico && !respostasSemPreferencia.includes(limpoEspecifico);
+
+  let animalInteresse = '';
+  let animalDetalhes = '';
+
+  if (temEspecifico) {
+    animalInteresse = animalEspecifico;
+    animalDetalhes = tipoAnimal || 'Não informado';
+  } else {
+    animalInteresse = 'Sem preferência';
+    animalDetalhes = tipoAnimal || 'Sem preferência';
+  }
+
+  return { animalInteresse, animalDetalhes };
+}
+
 // ===== ENVIO DE DADOS PARA O SUPABASE =====
 function enviarParaSupabase(namedValues, resultadoIA) {
   const config = obterConfiguracoes();
@@ -235,11 +288,14 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     return null;
   };
 
+  const petInfo = extrairDadosPet(namedValues);
+
   const payload = {
     nome: primeiro('Nome Completo') || primeiro('Nome') || 'Não informado',
     email: primeiro('Email') || primeiro('Endereço de e-mail') || '',
     telefone: primeiro('Telefone') || primeiro('WhatsApp') || '',
-    animal_interesse: primeiro('Já está interessado em algum animal') || primeiro('animal'),
+    animal_interesse: petInfo.animalInteresse,
+    animal_detalhes: petInfo.animalDetalhes,
     respostas_formulario: namedValues,
     nivel_risco_ia_score: resultadoIA.nivel_risco_ia_score,
     nivel_risco_ia: resultadoIA.nivel_risco_ia,
