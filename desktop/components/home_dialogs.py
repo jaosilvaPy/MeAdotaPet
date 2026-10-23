@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from services.interessados_service import (
     atualizar_interessado,
     atualizar_status_triagem,
+    resolver_dados_animal,
 )
 from services.whatsapp import build_whatsapp_url, get_applicant_phone
 
@@ -164,11 +165,28 @@ def show_view_record_dialog(parent, item):
 
     nivel = item.get("nivel_risco_ia") or ("Pendente" if score is None else "Médio")
 
-    analise_ia = item.get("analise_ia_detalhada", {
-        "resumo": "Análise pendente. A Inteligência Artificial ainda não gerou o parecer para as respostas deste formulário.",
-        "pontos_positivos": ["Aguardando processamento da IA..."],
-        "pontos_negativos": ["Aguardando processamento da IA..."]
-    })
+    pet_nome, pet_detalhe, _ = resolver_dados_animal(item)
+
+    analise_ia = item.get("analise_ia_detalhada")
+    if isinstance(analise_ia, str):
+        try:
+            import json
+            analise_ia = json.loads(analise_ia)
+        except Exception:
+            analise_ia = None
+    if not isinstance(analise_ia, dict):
+        analise_ia = {
+            "resumo": "Análise pendente. A Inteligência Artificial ainda não gerou o parecer para as respostas deste formulário.",
+            "pontos_positivos": ["Aguardando processamento da IA..."],
+            "pontos_negativos": ["Aguardando processamento da IA..."]
+        }
+
+    pontos_positivos = analise_ia.get("pontos_positivos") or []
+    if isinstance(pontos_positivos, str):
+        pontos_positivos = [pontos_positivos]
+    pontos_negativos = analise_ia.get("pontos_negativos") or []
+    if isinstance(pontos_negativos, str):
+        pontos_negativos = [pontos_negativos]
 
     if score is None:
         cor_score = "#6E7B73"
@@ -203,7 +221,7 @@ def show_view_record_dialog(parent, item):
     )
 
     html.append(f"<div class='titulo'>Parecer da IA: {item.get('nome', 'Não informado')}</div>")
-    html.append(f"<div class='subtitulo'><b>Animal de interesse:</b> {item.get('animal_interesse', 'Não informado')} &nbsp;|&nbsp; <b>Detalhes:</b> {item.get('animal_detalhes', 'Não informado')}</div>")
+    html.append(f"<div class='subtitulo'><b>Animal de interesse:</b> {pet_nome} &nbsp;|&nbsp; <b>Detalhes:</b> {pet_detalhe}</div>")
 
     html.append(
         f"<div class='card-score'>"
@@ -217,13 +235,13 @@ def show_view_record_dialog(parent, item):
 
     html.append("<div class='secao-titulo' style='color: #2F5D50;'>✔️ Pontos Positivos (Prós)</div>")
     html.append("<ul class='positivo'>")
-    for ponto in analise_ia.get("pontos_positivos", []):
+    for ponto in pontos_positivos:
         html.append(f"<li>{ponto}</li>")
     html.append("</ul>")
 
     html.append("<div class='secao-titulo' style='color: #B83B2B;'>⚠️ Pontos de Atenção (Riscos)</div>")
     html.append("<ul class='negativo'>")
-    for ponto in analise_ia.get("pontos_negativos", []):
+    for ponto in pontos_negativos:
         html.append(f"<li>{ponto}</li>")
     html.append("</ul>")
 
