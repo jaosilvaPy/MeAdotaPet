@@ -20,7 +20,10 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QFrame,
 )
-from services.interessados_service import listar_interessados
+from services.interessados_service import (
+    listar_interessados,
+    resolver_dados_animal,
+)
 from services.whatsapp import build_whatsapp_url
 
 
@@ -442,18 +445,19 @@ class DashboardHome(QWidget):
             "color: #4A5750; font-size: 12px; border: none;")
         card_layout.addWidget(lbl_animal_title)
 
+        pet_nome, pet_detalhe, pet_emoji = resolver_dados_animal(item)
+
         animal_row = QHBoxLayout()
-        animal_avatar = QLabel("🐶" if score > 50 else "🐱")
+        animal_avatar = QLabel(pet_emoji)
         animal_avatar.setStyleSheet(
             "font-size: 24px; background: transparent; border: none;")
 
         animal_info = QVBoxLayout()
         animal_info.setSpacing(0)
-        lbl_pet_name = QLabel(
-            str(item.get("animal_interesse", "Não informado")))
+        lbl_pet_name = QLabel(pet_nome)
         lbl_pet_name.setStyleSheet(
             "color: #1F2924; font-weight: bold; font-size: 13px; border: none;")
-        lbl_pet_detalhe = QLabel(str(item.get("animal_detalhes", "-")))
+        lbl_pet_detalhe = QLabel(pet_detalhe)
         lbl_pet_detalhe.setStyleSheet(
             "color: #6E7B73; font-size: 11px; border: none;")
 
