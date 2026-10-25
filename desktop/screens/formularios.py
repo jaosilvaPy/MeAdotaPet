@@ -32,7 +32,7 @@ from services.interessados_service import (
 
 class FormulariosPage(QWidget):
 
-    def __init__(self):
+    def __init__(self, auto_load: bool = True):
         super().__init__()
 
         self.data = []
@@ -47,7 +47,8 @@ class FormulariosPage(QWidget):
         self._build_filters()
         self._build_table()
 
-        self.load_data()
+        if auto_load:
+            self.load_data()
 
     def _build_heading(self):
         heading = QHBoxLayout()
@@ -243,11 +244,14 @@ class FormulariosPage(QWidget):
             alignment=Qt.AlignmentFlag.AlignRight,
         )
 
-    def load_data(self):
-        try:
-            self.data = listar_interessados() or []
-        except Exception:
-            self.data = []
+    def load_data(self, dados_iniciais=None):
+        if isinstance(dados_iniciais, list):
+            self.data = dados_iniciais
+        else:
+            try:
+                self.data = listar_interessados() or []
+            except Exception:
+                self.data = []
 
         self._render_kpis()
         self._render_table()
@@ -1717,6 +1721,23 @@ class FormulariosPage(QWidget):
         for value, button in self.status_buttons.items():
             button.setChecked(value == target)
         self._filter()
+
+    def focar_formulario(self, item):
+        if not isinstance(item, dict):
+            return
+        self._set_status("todos")
+        termo = str(
+            item.get("protocolo")
+            or item.get("nome")
+            or item.get("email")
+            or ""
+        ).strip()
+        self.search.setText(termo)
+        self._filter()
+        for row in range(self.table.rowCount()):
+            if not self.table.isRowHidden(row):
+                self.table.selectRow(row)
+                break
 
     def _filter(self):
         query = self.search.text().strip().lower()

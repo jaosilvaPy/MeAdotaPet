@@ -393,7 +393,7 @@ class AnimalCard(QFrame):
 
 
 class AnimaisPage(QWidget):
-    def __init__(self):
+    def __init__(self, auto_load: bool = True):
         super().__init__()
 
         main_layout = QVBoxLayout(self)
@@ -425,10 +425,10 @@ class AnimaisPage(QWidget):
         main_layout.addLayout(header_layout)
 
         # Área de Scroll com Grid
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setStyleSheet("QScrollArea { background: transparent; }")
 
         container = QWidget()
         container.setStyleSheet("background: transparent;")
@@ -437,10 +437,13 @@ class AnimaisPage(QWidget):
         self.grid_layout.setSpacing(20)
         self.grid_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         
-        scroll.setWidget(container)
-        main_layout.addWidget(scroll)
+        self.scroll.setWidget(container)
+        main_layout.addWidget(self.scroll)
 
-        self._carregar_animais()
+        self.cards_animais = []
+
+        if auto_load:
+            self._carregar_animais()
 
     def _carregar_animais(self):
         # Limpar grid
@@ -449,6 +452,7 @@ class AnimaisPage(QWidget):
             if widget:
                 widget.setParent(None)
 
+        self.cards_animais = []
         animais = listar_animais()
         
         col = 0
@@ -459,10 +463,48 @@ class AnimaisPage(QWidget):
             card = AnimalCard(pet)
             card.clicked.connect(lambda pet=pet: self._abrir_detalhes(pet))
             self.grid_layout.addWidget(card, row, col)
+            self.cards_animais.append((pet, card))
             col += 1
             if col >= max_cols:
                 col = 0
                 row += 1
+
+    def destacar_animal(self, pet_alvo):
+        if not isinstance(pet_alvo, dict):
+            return
+        alvo_id = pet_alvo.get("id")
+        alvo_nome = str(pet_alvo.get("nome") or "").strip().casefold()
+
+        card_encontrado = None
+        for pet, card in getattr(self, "cards_animais", []):
+            mesmo_id = alvo_id is not None and pet.get("id") == alvo_id
+            mesmo_nome = alvo_nome and str(pet.get("nome") or "").strip().casefold() == alvo_nome
+            if mesmo_id or mesmo_nome:
+                card.setStyleSheet("""
+                    QFrame#animalCard {
+                        background: #FCFBF8;
+                        border: 2px solid #2F5D50;
+                        border-radius: 14px;
+                    }
+                    QFrame#animalCard:hover {
+                        border: 2px solid #244A3F;
+                    }
+                """)
+                card_encontrado = card
+            else:
+                card.setStyleSheet("""
+                    QFrame#animalCard {
+                        background: #FFFFFF;
+                        border: 1px solid #E6E2D8;
+                        border-radius: 14px;
+                    }
+                    QFrame#animalCard:hover {
+                        border: 1px solid #B8D1C8;
+                    }
+                """)
+
+        if card_encontrado is not None and hasattr(self, "scroll"):
+            self.scroll.ensureWidgetVisible(card_encontrado, 24, 24)
 
     def _abrir_modal_novo(self):
         dialog = PetFormDialog(self)

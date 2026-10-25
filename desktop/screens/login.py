@@ -1,11 +1,13 @@
 import logging
 
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QFrame,
+    QGraphicsDropShadowEffect,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -15,13 +17,13 @@ from PySide6.QtWidgets import (
 )
 
 from app_resources import load_logo_pixmap
+from screens.loading import autenticar_credenciais_usuario
 from services.funcionarios_service import (
-    autenticar_funcionario_mock,
     redefinir_senha_autorizada,
     solicitar_redefinicao_senha,
     verificar_status_redefinicao,
 )
-from services.supabase_client import MOCK_MODE, supabase
+from services.supabase_client import MOCK_MODE
 
 
 class RedefinirSenhaDialog(QDialog):
@@ -40,7 +42,7 @@ class RedefinirSenhaDialog(QDialog):
             "Após confirmar, novas redefinições dependerão de autorização da Administração."
         )
         info.setWordWrap(True)
-        info.setStyleSheet("color: #475569; font-size: 12px;")
+        info.setStyleSheet("color: #4A5750; font-size: 12px;")
         layout.addWidget(info)
 
         form = QFormLayout()
@@ -87,11 +89,13 @@ class RedefinirSenhaDialog(QDialog):
 
 
 class LoginPage(QWidget):
-    def __init__(self, on_success):
+    def __init__(self, on_success, on_start_login=None):
         super().__init__()
 
         self.on_success = on_success
+        self.on_start_login = on_start_login
         self._em_redefinicao = False
+        self._em_autenticacao = False
 
         self._build_ui()
 
@@ -107,6 +111,12 @@ class LoginPage(QWidget):
         card = QFrame()
         card.setObjectName("loginCard")
         card.setFixedWidth(420)
+
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(31, 41, 36, 18))
+        card.setGraphicsEffect(shadow)
 
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(38, 36, 38, 36)
@@ -223,27 +233,28 @@ class LoginPage(QWidget):
         # Botões
         # -----------------------------------------------------
 
-        button = QPushButton("Entrar")
-        button.setObjectName("loginButton")
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setMinimumHeight(44)
-        button.setAutoDefault(False)
-        button.setDefault(False)
-        button.clicked.connect(self.login)
+        self.login_button = QPushButton("Entrar")
+        self.login_button.setObjectName("loginButton")
+        self.login_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.login_button.setMinimumHeight(44)
+        self.login_button.setAutoDefault(True)
+        self.login_button.setDefault(True)
+        self.login_button.clicked.connect(self.login)
 
-        card_layout.addWidget(button)
+        card_layout.addWidget(self.login_button)
 
-        reset_button = QPushButton("Redefinir senha")
-        reset_button.setObjectName("secondaryButton")
-        reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        reset_button.setMinimumHeight(38)
-        reset_button.setAutoDefault(False)
-        reset_button.setDefault(False)
-        reset_button.clicked.connect(self.solicitar_redefinicao)
+        self.reset_button = QPushButton("Redefinir senha")
+        self.reset_button.setObjectName("secondaryButton")
+        self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reset_button.setMinimumHeight(38)
+        self.reset_button.setAutoDefault(False)
+        self.reset_button.setDefault(False)
+        self.reset_button.clicked.connect(self.solicitar_redefinicao)
 
-        card_layout.addWidget(reset_button)
+        card_layout.addWidget(self.reset_button)
 
-        # Enter para entrar
+        # Enter em qualquer campo de entrada inicia imediatamente o login
+        self.email.returnPressed.connect(self.login)
         self.password.returnPressed.connect(self.login)
 
         # -----------------------------------------------------
@@ -260,11 +271,22 @@ class LoginPage(QWidget):
 
         root.addWidget(card)
 
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.focusWidget() is self.reset_button:
+                self.solicitar_redefinicao()
+            else:
+                self.login()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     # =========================================================
     # REDEFINIÇÃO DE SENHA (1º ACESSO OU AUTORIZADA PELO ADMIN)
     # =========================================================
 
     def _executar_fluxo_redefinicao(self, email):
+        self._em_autenticacao = False
         if self._em_redefinicao:
             return None
         self._em_redefinicao = True
@@ -285,7 +307,7 @@ class LoginPage(QWidget):
             self._em_redefinicao = False
 
     def solicitar_redefinicao(self):
-        if self._em_redefinicao:
+        if self._em_redefinicao or self._em_autenticacao:
             return
         email = self.email.text().strip()
         self.error.hide()
@@ -331,7 +353,7 @@ class LoginPage(QWidget):
     # =========================================================
 
     def login(self):
-        if self._em_redefinicao:
+        if self._em_redefinicao or self._em_autenticacao:
             return
         email = self.email.text().strip()
         password = self.password.text()
@@ -340,9 +362,17 @@ class LoginPage(QWidget):
         self.error.clear()
 
         if not email:
-            self._show_error("Informe seu e-mail.")
+            self._show_error("Informe seu e-mail.", focus_email=True)
             return
 
+        # Se integrado ao MainWindow com transição imediata para LoadingPage,
+        # transfere a tela no mesmo instante (0ms) e executa autenticação + carga em background
+        if callable(self.on_start_login):
+            self._em_autenticacao = True
+            self.on_start_login(email, password)
+            return
+
+        # Fallback síncrono caso LoginPage seja instanciada isoladamente
         try:
             status = verificar_status_redefinicao(email)
             if status.get("deve_redefinir_senha", False):
@@ -356,104 +386,38 @@ class LoginPage(QWidget):
             self._show_error("Informe seu e-mail e sua senha.")
             return
 
-        if MOCK_MODE:
-            try:
-                funcionario = autenticar_funcionario_mock(email, password)
-            except Exception as error:
-                self._show_error(str(error))
-                return
-            self.on_success(funcionario)
-            return
-
         try:
-            result = supabase.auth.sign_in_with_password(
-                {
-                    "email": email,
-                    "password": password,
-                }
-            )
+            usuario_autenticado = autenticar_credenciais_usuario(email, password)
         except Exception as error:
-            logging.error("Falha na autenticação Supabase: %s", error)
-            self._show_error("E-mail ou senha inválidos.")
+            self._show_error(str(error))
             return
-
-        try:
-            profile_response = (
-                supabase.table("usuarios_ong")
-                .select("id, nome, cargo, role, ativo, deve_redefinir_senha")
-                .eq("id", str(result.user.id))
-                .execute()
-            )
-            profile_data = profile_response.data or []
-        except Exception as error:
-            logging.error("Falha ao consultar perfil na tabela usuarios_ong: %s", error)
-            self._show_error(
-                "Não foi possível carregar as permissões do seu perfil. "
-                "Tente novamente ou verifique sua conexão."
-            )
-            try:
-                supabase.auth.sign_out()
-            except Exception:
-                pass
-            return
-
-        if not profile_data:
-            logging.warning(
-                "Usuário %s autenticado no Auth, mas sem linha em usuarios_ong.",
-                result.user.id,
-            )
-            self._show_error(
-                "Usuário autenticado, mas seu perfil não foi localizado na tabela 'usuarios_ong'. "
-                "Contate o administrador da ONG para cadastrar seus dados de acesso."
-            )
-            try:
-                supabase.auth.sign_out()
-            except Exception:
-                pass
-            return
-
-        profile = profile_data[0]
-        if profile.get("ativo") is False:
-            self._show_error(
-                "Sua conta está desativada. Entre em contato com a Administração da ONG."
-            )
-            try:
-                supabase.auth.sign_out()
-            except Exception:
-                pass
-            return
-
-        role = str(profile.get("role") or "").strip().lower()
-        nome = profile.get("nome") or (
-            result.user.email.split("@", 1)[0] if result.user.email else "Funcionário"
-        )
-        cargo = profile.get("cargo") or ("Administrador(a)" if role == "admin" else "Atendente")
-
-        usuario_autenticado = {
-            "id": str(result.user.id),
-            "email": result.user.email,
-            "nome": nome,
-            "cargo": cargo,
-            "role": role,
-            "ativo": profile.get("ativo", True),
-            "deve_redefinir_senha": bool(profile.get("deve_redefinir_senha", False)),
-        }
 
         try:
             self.on_success(usuario_autenticado)
         except Exception as error:
-            logging.error("Erro ao inicializar o painel principal após login: %s", error, exc_info=True)
+            logging.error(
+                "Erro ao inicializar o painel principal após login: %s",
+                error,
+                exc_info=True,
+            )
             self._show_error(
                 "Erro ao abrir a tela principal do sistema. Verifique os logs da aplicação."
             )
 
     # =========================================================
-    # ERRO
+    # ERRO E RETORNO DE FALHA DE AUTENTICAÇÃO
     # =========================================================
 
-    def _show_error(self, message):
+    def exibir_erro_autenticacao(self, message: str):
+        self._em_autenticacao = False
+        self._show_error(message)
+
+    def _show_error(self, message, focus_email: bool = False):
         self.error.setText(message)
         self.error.show()
 
-        self.password.clear()
-        self.password.setFocus()
+        if focus_email:
+            self.email.setFocus()
+        else:
+            self.password.clear()
+            self.password.setFocus()

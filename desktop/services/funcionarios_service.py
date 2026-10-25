@@ -349,6 +349,12 @@ def _invocar_admin(action, payload=None):
     except Exception as error:
         logging.error("Falha na invocação da Edge Function admin-funcionarios (%s): %s", action, error)
         mensagem = getattr(error, "message", None) or str(error).strip()
+        if "timed out" in mensagem.lower() or "timeout" in mensagem.lower():
+            raise RuntimeError(
+                "O tempo limite de conexão com o servidor foi atingido. "
+                "Isso pode ocorrer na primeira chamada enquanto o servidor inicia. "
+                "Por favor, tente novamente em alguns segundos."
+            ) from error
         if (
             mensagem
             and not mensagem.startswith("An error occurred while requesting your edge function")
