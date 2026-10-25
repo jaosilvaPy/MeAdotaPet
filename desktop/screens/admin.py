@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -126,9 +126,11 @@ class FuncionarioDialog(QDialog):
 
 
 class AdminPage(QWidget):
+    usuario_atualizado = Signal(dict)
+
     def __init__(self, usuario):
         super().__init__()
-        self.usuario = usuario
+        self.usuario = usuario or {}
         self.funcionarios = []
 
         is_admin = (
@@ -263,7 +265,9 @@ class AdminPage(QWidget):
         self.scroll.setWidget(self.cards_container)
         layout.addWidget(self.scroll, 1)
 
-        self.carregar_funcionarios()
+        # Os funcionários são carregados sob demanda ao acessar a aba
+        # de Administração, evitando bloquear a interface durante o login.
+        self._aplicar_filtros()
 
     @staticmethod
     def _create_metric(caption, value, value_color="#2F5D50"):
@@ -293,6 +297,18 @@ class AdminPage(QWidget):
         except Exception as error:
             QMessageBox.critical(self, "Erro ao carregar equipe", str(error))
             return
+
+        # Sincroniza dados mais recentes do usuário autenticado caso esteja na lista
+        if isinstance(self.usuario, dict):
+            user_id = str(self.usuario.get("id") or "")
+            user_email = str(self.usuario.get("email") or "").strip().lower()
+            for f in self.funcionarios:
+                if (user_id and str(f.get("id")) == user_id) or (
+                    user_email and str(f.get("email", "")).strip().lower() == user_email
+                ):
+                    self.usuario.update(f)
+                    self.usuario_atualizado.emit(self.usuario)
+                    break
 
         ativos = [f for f in self.funcionarios if f.get("ativo", True)]
         total_admins = sum(
@@ -597,6 +613,17 @@ class AdminPage(QWidget):
         except Exception as error:
             QMessageBox.critical(self, "Erro ao salvar funcionário", str(error))
             return
+
+        # Sincroniza imediatamente caso o funcionário editado seja o usuário autenticado
+        if isinstance(self.usuario, dict):
+            user_id = str(self.usuario.get("id") or "")
+            user_email = str(self.usuario.get("email") or "").strip().lower()
+            if (funcionario_id and str(funcionario_id) == user_id) or (
+                dados.get("email") and str(dados.get("email")).strip().lower() == user_email
+            ):
+                self.usuario.update(dados)
+                self.usuario_atualizado.emit(self.usuario)
+
         self.carregar_funcionarios()
 
     def liberar_redefinicao_senha(self, funcionario_id):

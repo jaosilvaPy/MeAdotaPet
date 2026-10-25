@@ -1,12 +1,11 @@
 from datetime import datetime, timezone
-import html
 import json
-import logging
+import re
+import unicodedata
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -14,17 +13,17 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
 from components.home_dialogs import show_edit_record_dialog
 from services.interessados_service import listar_interessados
+from services.whatsapp import get_applicant_phone
 
 
 class AdotantesPage(QWidget):
-    def __init__(self):
+    def __init__(self, auto_load: bool = True):
         super().__init__()
 
         self.data = []
@@ -39,7 +38,8 @@ class AdotantesPage(QWidget):
         self._build_filters()
         self._build_table()
 
-        self.load_data()
+        if auto_load:
+            self.load_data()
 
     # =========================================================
     # CABEÇALHO
@@ -184,9 +184,9 @@ class AdotantesPage(QWidget):
 
         self.search = QLineEdit()
         self.search.setPlaceholderText(
-            "Buscar por nome, e-mail ou telefone..."
+            "Buscar por nome, e-mail, telefone ou bairro..."
         )
-        self.search.setFixedWidth(300)
+        self.search.setFixedWidth(320)
         self.search.textChanged.connect(self._filter)
 
         layout.addWidget(self.search)
@@ -208,9 +208,9 @@ class AdotantesPage(QWidget):
                 "",
                 "Adotante",
                 "Contato",
+                "Endereço / Localização",
                 "Status",
                 "Data de cadastro",
-                "Última atualização",
                 "Ações",
             ]
         )
@@ -228,12 +228,12 @@ class AdotantesPage(QWidget):
 
         widths = [
             34,
-            220,
             230,
+            230,
+            240,
             125,
             140,
-            160,
-            150,
+            110,
         ]
 
         for column, width in enumerate(widths):
@@ -255,11 +255,14 @@ class AdotantesPage(QWidget):
     # DADOS
     # =========================================================
 
-    def load_data(self):
-        try:
-            self.data = listar_interessados() or []
-        except Exception:
-            self.data = []
+    def load_data(self, dados_iniciais=None):
+        if isinstance(dados_iniciais, list):
+            self.data = dados_iniciais
+        else:
+            try:
+                self.data = listar_interessados() or []
+            except Exception:
+                self.data = []
 
         self._render_kpis()
         self._render_table()
@@ -314,52 +317,52 @@ class AdotantesPage(QWidget):
             checkbox = QCheckBox()
             self.table.setCellWidget(row, 0, checkbox)
 
-            # Adotante
+            # Adotante (Nome + Idade / Instagram / CPF)
             self.table.setCellWidget(
                 row,
                 1,
                 self._person_cell(item),
             )
 
-            # Contato
-            contact = QLabel(
-                f"{item.get('email', 'E-mail não informado')}\n"
-                f"{item.get('telefone', 'Telefone não informado')}"
+            # Contato (E-mail + Telefone/WhatsApp)
+            telefone = (
+                get_applicant_phone(item)
+                or item.get("telefone")
+                or "Telefone não informado"
             )
+            email = (
+                item.get("email")
+                or self._get_form_field(item, ("email", "e mail"))
+                or "E-mail não informado"
+            )
+            contact = QLabel(f"{email}\n{telefone}")
             contact.setObjectName("muted")
             self.table.setCellWidget(row, 2, contact)
+
+            # Endereço / Localização
+            self.table.setCellWidget(
+                row,
+                3,
+                self._location_cell(item),
+            )
 
             # Status
             self.table.setCellWidget(
                 row,
-                3,
+                4,
                 self._status_badge(item.get("status")),
             )
 
             # Data cadastro
             self.table.setItem(
                 row,
-                4,
+                5,
                 QTableWidgetItem(
                     self._format_date(item.get("created_at"))
                 ),
             )
 
-            # Atualização
-            updated_at = (
-                item.get("updated_at")
-                or item.get("created_at")
-            )
-
-            self.table.setItem(
-                row,
-                5,
-                QTableWidgetItem(
-                    self._format_date(updated_at)
-                ),
-            )
-
-            # Ações
+            # Ações (apenas edição de cadastro)
             self.table.setCellWidget(
                 row,
                 6,
@@ -372,8 +375,8 @@ class AdotantesPage(QWidget):
     # CÉLULAS
     # =========================================================
 
-    @staticmethod
-    def _person_cell(item):
+    @classmethod
+    def _person_cell(cls, item):
         cell = QWidget()
 
         layout = QHBoxLayout(cell)
@@ -381,7 +384,9 @@ class AdotantesPage(QWidget):
         layout.setSpacing(10)
 
         name = str(
-            item.get("nome", "Adotante")
+            item.get("nome")
+            or cls._get_form_field(item, ("nome completo", "nome"))
+            or "Adotante"
         )
 
         avatar = QLabel(
@@ -412,25 +417,59 @@ class AdotantesPage(QWidget):
             "color: #1F2924; font-weight: 700;"
         )
 
-        cpf = QLabel(
-            str(
-                item.get(
-                    "cpf",
-                    "CPF não informado"
-                )
+        sub_parts = []
+        cpf = item.get("cpf")
+        idade = cls._format_age(
+            cls._get_form_field(
+                item,
+                ("idade", "data nascimento", "data de nascimento", "nascimento"),
             )
         )
+        instagram = cls._get_form_field(
+            item,
+            ("instagram", "perfil instagram", "rede social"),
+        )
 
-        cpf.setStyleSheet(
+        if cpf:
+            sub_parts.append(str(cpf))
+        if idade:
+            sub_parts.append(idade)
+        if instagram:
+            ig_str = str(instagram).strip()
+            if ig_str and not ig_str.startswith("@") and " " not in ig_str:
+                ig_str = f"@{ig_str}"
+            sub_parts.append(ig_str)
+
+        sub_text = " · ".join(sub_parts) if sub_parts else "Dados complementares não informados"
+
+        meta = QLabel(sub_text)
+        meta.setStyleSheet(
             "color: #6E7B73; font-size: 10px;"
         )
 
         details.addWidget(person)
-        details.addWidget(cpf)
+        details.addWidget(meta)
 
         layout.addLayout(details)
 
         return cell
+
+    @classmethod
+    def _location_cell(cls, item):
+        endereco = (
+            item.get("endereco")
+            or cls._get_form_field(item, ("endereco", "logradouro", "rua"))
+            or "Endereço não informado"
+        )
+        bairro_cidade = (
+            item.get("bairro_cidade")
+            or item.get("cidade")
+            or cls._get_form_field(item, ("bairro cidade", "bairro", "cidade"))
+            or "Bairro/Cidade não informado"
+        )
+        label = QLabel(f"{bairro_cidade}\n{endereco}")
+        label.setObjectName("muted")
+        return label
 
     @staticmethod
     def _status_badge(status):
@@ -495,101 +534,33 @@ class AdotantesPage(QWidget):
         layout.setContentsMargins(2, 2, 2, 2)
         layout.setSpacing(3)
 
-        actions = [
-            (
-                "👁️",
-                "Visualizar cadastro",
-                lambda checked=False, target=item:
-                self._view_adopter(target),
-            ),
-            (
-                "✏️",
-                "Editar cadastro",
-                lambda checked=False, target=item:
-                self._edit_adopter(target),
-            ),
-        ]
-
-        for icon, tooltip, callback in actions:
-            button = QPushButton(icon)
-            button.setToolTip(tooltip)
-            button.setObjectName("tableAction")
-            button.clicked.connect(callback)
-
-            layout.addWidget(button)
+        button = QPushButton("✏️")
+        button.setToolTip("Editar cadastro")
+        button.setObjectName("tableAction")
+        button.clicked.connect(
+            lambda checked=False, target=item: self._edit_adopter(target)
+        )
+        layout.addWidget(button)
 
         return cell
 
-    def _view_adopter(self, item):
-        dialog = QDialog(self)
-        dialog.setWindowTitle(f"Cadastro do adotante — {item.get('nome', 'Adotante')}")
-        dialog.resize(900, 700)
-        dialog.setMinimumSize(640, 480)
-
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(14)
-
-        title = QLabel(str(item.get("nome") or "Adotante"))
-        title.setObjectName("dialogTitle")
-        title.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(title)
-
-        protocol = item.get("protocolo") or item.get("id") or "-"
-        subtitle = QLabel(
-            f"Protocolo: #{protocol} · "
-            f"Status: {str(item.get('status') or 'não informado').replace('_', ' ').title()}"
-        )
-        subtitle.setObjectName("dialogSubtitle")
-        subtitle.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(subtitle)
-
-        details = QTextBrowser()
-        details.setOpenExternalLinks(False)
-        details.setStyleSheet(
-            "QTextBrowser { background: #FFFFFF; border: 1px solid #E6E2D8; "
-            "border-radius: 10px; padding: 18px; color: #1F2924; }"
-        )
-        rows = []
-        for key, value in item.items():
-            if isinstance(value, (dict, list)):
-                value_text = json.dumps(
-                    value,
-                    ensure_ascii=False,
-                    indent=2,
-                    default=str,
-                )
-            elif value is None or value == "":
-                value_text = "Não informado"
-            else:
-                value_text = str(value)
-            rows.append(
-                "<tr>"
-                f"<th>{html.escape(str(key).replace('_', ' ').title())}</th>"
-                f"<td>{html.escape(value_text).replace(chr(10), '<br>')}</td>"
-                "</tr>"
-            )
-        details.setHtml(
-            "<style>"
-            "body { font-family: 'Segoe UI', sans-serif; color: #1F2924; }"
-            "table { border-collapse: collapse; width: 100%; }"
-            "th, td { border-bottom: 1px solid #E6E2D8; padding: 10px; "
-            "text-align: left; vertical-align: top; }"
-            "th { color: #2F5D50; width: 28%; }"
-            "</style><table>"
-            + "".join(rows)
-            + "</table>"
-        )
-        layout.addWidget(details, 1)
-
-        close_button = QPushButton("Fechar")
-        close_button.setObjectName("secondaryButton")
-        close_button.clicked.connect(dialog.accept)
-        layout.addWidget(close_button, alignment=Qt.AlignmentFlag.AlignRight)
-        dialog.exec()
-
     def _edit_adopter(self, item):
         show_edit_record_dialog(self, item, self.load_data)
+
+    def focar_adotante(self, item):
+        if not isinstance(item, dict):
+            return
+        self._set_status("todos")
+        termo = str(item.get("nome") or item.get("email") or "").strip()
+        self.search.setText(termo)
+        self._filter()
+        for row in range(self.table.rowCount()):
+            if not self.table.isRowHidden(row):
+                self.table.selectRow(row)
+                break
+
+    def _view_adopter(self, item):
+        self.focar_adotante(item)
 
     @staticmethod
     def _more_options(item):
@@ -629,9 +600,21 @@ class AdotantesPage(QWidget):
                 or item.get("status") == self.selected_status
             )
 
+            campos_cadastro = [
+                item.get("nome"),
+                item.get("email"),
+                get_applicant_phone(item),
+                item.get("cpf"),
+                item.get("endereco"),
+                item.get("bairro_cidade"),
+                self._get_form_field(item, ("endereco", "logradouro", "rua")),
+                self._get_form_field(item, ("bairro cidade", "bairro", "cidade")),
+                self._get_form_field(item, ("instagram", "perfil instagram")),
+            ]
             searchable = " ".join(
                 str(value)
-                for value in item.values()
+                for value in campos_cadastro
+                if value
             ).lower()
 
             text_match = (
@@ -657,6 +640,81 @@ class AdotantesPage(QWidget):
     # =========================================================
     # UTILITÁRIOS
     # =========================================================
+
+    @staticmethod
+    def _clean_key(text):
+        if not text:
+            return ""
+        text = (
+            unicodedata.normalize("NFKD", str(text))
+            .encode("ascii", "ignore")
+            .decode("ascii")
+        )
+        text = re.sub(r"[^a-zA-Z0-9\s]", " ", text.lower())
+        return " ".join(text.split())
+
+    @classmethod
+    def _get_form_field(cls, item, candidates):
+        respostas = item.get("respostas_formulario")
+        if isinstance(respostas, str):
+            try:
+                respostas = json.loads(respostas)
+            except (json.JSONDecodeError, TypeError):
+                respostas = {}
+        if not isinstance(respostas, dict):
+            return ""
+
+        norm_map = {}
+        for key, value in respostas.items():
+            if value not in (None, "", []):
+                norm_map[cls._clean_key(key)] = value
+
+        for candidate in candidates:
+            clean_cand = cls._clean_key(candidate)
+            if clean_cand in norm_map:
+                val = norm_map[clean_cand]
+                return str(val[0]).strip() if isinstance(val, list) and val else str(val).strip()
+
+        for candidate in candidates:
+            terms = cls._clean_key(candidate).split()
+            if not terms:
+                continue
+            for norm_key, val in norm_map.items():
+                if all(t in norm_key for t in terms):
+                    return str(val[0]).strip() if isinstance(val, list) and val else str(val).strip()
+
+        return ""
+
+    @staticmethod
+    def _format_age(raw_value):
+        if not raw_value:
+            return ""
+        texto = str(raw_value).strip()
+        if not texto:
+            return ""
+
+        hoje = datetime.now().date()
+        for pattern in (
+            r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})",
+            r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})",
+        ):
+            match = re.search(pattern, texto)
+            if match:
+                g = match.groups()
+                try:
+                    if len(g[0]) == 4:
+                        ano, mes, dia = int(g[0]), int(g[1]), int(g[2])
+                    else:
+                        dia, mes, ano = int(g[0]), int(g[1]), int(g[2])
+                    if 1900 <= ano <= hoje.year and 1 <= mes <= 12 and 1 <= dia <= 31:
+                        idade = hoje.year - ano - ((hoje.month, hoje.day) < (mes, dia))
+                        return f"{idade} anos"
+                except (ValueError, TypeError):
+                    pass
+
+        if re.fullmatch(r"\d{1,3}", texto):
+            return f"{texto} anos"
+        return texto
 
     @staticmethod
     def _format_date(value):

@@ -28,7 +28,7 @@ from services.whatsapp import build_whatsapp_url
 
 
 class DashboardHome(QWidget):
-    def __init__(self):
+    def __init__(self, auto_load: bool = True):
         super().__init__()
 
         self.data = []
@@ -45,7 +45,10 @@ class DashboardHome(QWidget):
         # Mudança principal: Substituímos a tabela pelos Cards
         self._build_cards_area()
 
-        self.load_data()
+        if auto_load:
+            self.load_data()
+        else:
+            self._render_kpis()
 
     # =========================================================
     # CABEÇALHO (MANTIDO INTACTO)
@@ -137,7 +140,7 @@ class DashboardHome(QWidget):
                     ) == "Aprovado"
                     for i in self.data
                 ),
-                "meta 12",
+                None,
                 "✓",
                 "#F6E5DF",
                 "#8C3F27",
@@ -165,10 +168,11 @@ class DashboardHome(QWidget):
             top.addWidget(caption)
             top.addStretch()
 
-            chip = QLabel(badge)
-            chip.setObjectName("homeKpiChip")
+            if badge:
+                chip = QLabel(badge)
+                chip.setObjectName("homeKpiChip")
+                top.addWidget(chip)
 
-            top.addWidget(chip)
             card_layout.addLayout(top)
 
             value_label = QLabel(str(value))
@@ -263,13 +267,16 @@ class DashboardHome(QWidget):
     # CARREGAMENTO DOS DADOS (AGORA PUXA DO BANCO/SERVIÇO)
     # =========================================================
 
-    def load_data(self):
-        try:
-            # Puxa os dados centralizados do mock/supabase
-            self.data = listar_interessados() or []
-        except Exception as error:
-            logging.error("Erro ao listar interessados na Home: %s", error)
-            self.data = []
+    def load_data(self, dados_iniciais=None):
+        if isinstance(dados_iniciais, list):
+            self.data = dados_iniciais
+        else:
+            try:
+                # Puxa os dados centralizados do mock/supabase
+                self.data = listar_interessados() or []
+            except Exception as error:
+                logging.error("Erro ao listar interessados na Home: %s", error)
+                self.data = []
 
         try:
             self._render_kpis()
@@ -527,14 +534,18 @@ class DashboardHome(QWidget):
         # ---------------------------------------------
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        
+
         acoes = [
-            ("👁️", "#E3EFEA", "#2F5D50", lambda checked=False, tgt=item: show_view_record_dialog(self, tgt)),
-            ("💬", "#E3EFEA", "#2F5D50", lambda checked=False, tgt=item: self._send_message(tgt)),
-            ("✏️", "#F6E5DF", "#8C3F27", lambda checked=False, tgt=item: self._edit_record(tgt)),
-            ("📅", "#FBECE9", "#B83B2B", lambda checked=False, tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
+            ("👁️", "#E3EFEA", "#2F5D50", lambda checked=False,
+             tgt=item: show_view_record_dialog(self, tgt)),
+            ("💬", "#E3EFEA", "#2F5D50", lambda checked=False,
+             tgt=item: self._send_message(tgt)),
+            ("✏️", "#F6E5DF", "#8C3F27", lambda checked=False,
+             tgt=item: self._edit_record(tgt)),
+            ("📅", "#FBECE9", "#B83B2B", lambda checked=False,
+             tgt=item: show_schedule_interview_dialog(self, tgt, self.load_data)),
         ]
-        
+
         for icon, bg, color, callback in acoes:
             btn = QPushButton(icon)
             btn.setFixedSize(40, 40)
@@ -555,7 +566,7 @@ class DashboardHome(QWidget):
             """)
             btn.clicked.connect(callback)
             footer.addWidget(btn)
-            
+
         footer.addStretch()
         card_layout.addLayout(footer)
 

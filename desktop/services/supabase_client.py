@@ -38,9 +38,10 @@ MOCK_MODE = (
 supabase = None
 if not MOCK_MODE:
     try:
-        from supabase import create_client
+        from supabase import ClientOptions, create_client
 
-        supabase = create_client(SUPABASE_URL, SUPABASE_ANON_KEY)
+        options = ClientOptions(function_client_timeout=30)
+        supabase = create_client(SUPABASE_URL, SUPABASE_ANON_KEY, options=options)
     except Exception as error:
         # Falha de conexão/configuração não deve quebrar o app: caimos em mock.
         MOCK_MODE = True
