@@ -17,14 +17,24 @@ serve(async (req) => {
       { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } }
     )
 
+    // Cliente administrativo (service_role): só existe no servidor, ignora o
+    // RLS e por isso é seguro usá-lo aqui para validar o perfil (ADR-03).
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+      { auth: { persistSession: false } }
+    )
+
     // 1. Obtém quem está chamando a função
     const { data: { user }, error: userError } = await supabaseClient.auth.getUser()
     if (userError || !user) {
       return new Response(JSON.stringify({ error: "Não autenticado." }), { status: 401, headers: corsHeaders })
     }
 
-    // 2. Valida se o usuário tem permissão de 'admin' na tabela usuarios_ong
-    const { data: perfil, error: perfilError } = await supabaseClient
+    // 2. Valida se o usuário tem permissão de 'admin' na tabela usuarios_ong.
+    //    A leitura é feita com service_role para não sofrer as políticas RLS
+    //    (evita recursão infinita 42P17 e mantém a checagem só no backend).
+    const { data: perfil, error: perfilError } = await supabaseAdmin
       .from("usuarios_ong")
       .select("role")
       .eq("id", user.id)
@@ -38,11 +48,6 @@ serve(async (req) => {
     const { email, password, nome, cargo, role } = await req.json()
 
     // 4. Cria o usuário com o cliente de Administrador (service_role seguro no servidor)
-    const supabaseAdmin = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-      { auth: { persistSession: false } }
-    )
 
     const { data: novoUsuario, error: createError } = await supabaseAdmin.auth.admin.createUser({
       email,
