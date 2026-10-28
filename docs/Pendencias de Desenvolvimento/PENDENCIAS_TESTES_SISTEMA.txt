@@ -1,0 +1,139 @@
+================================================================================
+RELATÓRIO DE PENDÊNCIAS E ERROS IDENTIFICADOS NOS TESTES DO SISTEMA
+Projeto: MeAdotaPet (Abrace Gestão)
+Data da Auditoria e Testes de Carga: 27/10/2026
+================================================================================
+
+Este documento consolida todas as pendências funcionais, inconsistências de regra
+de negócio e gargalos de performance identificados durante a bateria completa de
+testes funcionais (modo conectado ao Supabase e modo local), auditoria das telas
+PySide6, integração via Webhook e testes de carga (excluindo o falso positivo do
+teste local da chave da IA Gemini, que opera normalmente nas Propriedades do
+Script na nuvem do Google Apps Script).
+
+--------------------------------------------------------------------------------
+1. FUNCIONALIDADES QUEBRADAS OU INCOMPLETAS NA INTERFACE (PYSIDE6)
+--------------------------------------------------------------------------------
+
+1.1. Botão "+ Novo adotante" não funciona (Placeholder vazio)
+* Arquivo: desktop/screens/adotantes.py (método AdotantesPage._new_adopter)
+* Diagnóstico: Ao clicar no botão "+ Novo adotante", o sistema executa apenas um
+  alerta informativo (QMessageBox.information(None, "Novo adotante", "Cadastro
+  de novo adotante.")).
+* O que falta implementar:
+  - Criar o modal/diálogo de formulário para preenchimento manual de um novo
+    adotante/interessado pela equipe.
+  - Criar a função criar_interessado() em desktop/services/interessados_service.py
+    (a política RLS "Equipe cadastra submissões manualmente" já existe no banco).
+
+1.2. Ausência do fluxo de Exclusão de Adotante a pedido do titular (LGPD)
+* Arquivos: desktop/services/interessados_service.py e desktop/screens/adotantes.py
+* Diagnóstico: A documentação de regras e LGPD (04 - Regras e LGPD.md) exige que
+  a equipe possa buscar e excluir um perfil de adotante caso o titular solicite a
+  remoção de seus dados (Direito ao Esquecimento). A permissão DELETE e a policy
+  RLS "Equipe exclui submissões sob requisição (LGPD)" já estão criadas no
+  PostgreSQL/Supabase, mas não há função nem botão na interface.
+* O que falta implementar:
+  - Implementar deletar_interessado(interessado_id) em interessados_service.py.
+  - Adicionar botão de exclusão com diálogo de confirmação explícita na tela de
+    Histórico de Adotantes (adotantes.py).
+
+1.3. Catálogo de Animais incompleto (Fotos na grade, Edição, Exclusão e Campos)
+* Arquivos: desktop/screens/animais.py e desktop/services/animais_service.py
+* Diagnóstico:
+  a) Miniatura da foto não aparece nos cards da grade principal:
+     Em AnimalCard.__init__ (animais.py), o card exibe de forma fixa o texto
+     "📷 Sem foto" e ignora o campo foto_url salvo no banco. A imagem só é
+     carregada quando o usuário abre o modal de detalhes (AnimalDetailDialog).
+  b) Sem edição de dados e sem exclusão pela interface:
+     O modal AnimalDetailDialog só possui o botão para alternar a disponibilidade
+     (Marcar como adotado / Marcar como disponível). O método PetFormDialog._salvar
+     sempre chama criar_animal(novo_dado) mesmo quando recebe pet_data existente,
+     e a função deletar_animal() de animais_service.py não está conectada à UI.
+  c) Campos do Dicionário de Dados ausentes na tela:
+     As colunas historico_vacinas, tutor_temporario_nome e
+     tutor_temporario_telefone existem na tabela animais do Supabase, mas não
+     estão presentes no formulário de cadastro nem no modal de detalhes.
+
+--------------------------------------------------------------------------------
+2. ERROS DE REGRA DE NEGÓCIO, SINCRONIZAÇÃO DE TELA E BANCO DE DADOS
+--------------------------------------------------------------------------------
+
+2.1. Aba "Início" (DashboardHome) fica defasada após aprovar/recusar candidatos
+* Arquivo: desktop/qt_app.py (método MainWindow._navigate)
+* Diagnóstico: Ao navegar para as abas "formularios", "adotantes" ou "animais", o
+  método _navigate() chama load_data() da tela de destino. Porém, ao aprovar ou
+  recusar um candidato nessas abas e clicar de volta em "Início" na barra lateral,
+  _navigate("inicio") não chama self.pages["inicio"].load_data(), mantendo os
+  cards e contadores da Home desatualizados até o clique manual em "Atualizar".
+
+2.2. Cálculo incorreto no KPI "Aprovações no mês" e selos fixos na Home
+* Arquivo: desktop/screens/home.py (método DashboardHome.load_data)
+* Diagnóstico:
+  - O card "Aprovacoes no mes" contabiliza quantos registros possuem
+    _get_ia_classification(nivel_risco_ia_score) == "Aprovado" (ou seja,
+    score da IA > 70 em todo o histórico), em vez de verificar os processos com
+    decisão humana status == "aprovado" filtrados pelo mês vigente (created_at).
+    Isso causa divergência entre o número exibido na Home e o total real nas abas
+    "Formulários recebidos" e "Histórico de adotantes".
+  - Os selos "+14%" e "3 hoje" nos cards de KPI estão fixos (hardcoded) no código.
+
+2.3. Tabela "configuracoes_ong" inexistente no Supabase (Erro HTTP 404)
+* Arquivo: desktop/services/configuracoes_service.py
+* Diagnóstico: O serviço de configurações consulta a tabela public.configuracoes_ong
+  para buscar/salvar a meta mensal de aprovações, mas essa tabela ainda não foi
+  criada nas migrations do Supabase, gerando erro HTTP 404 no PostgREST e caindo
+  sempre no fallback local/Storage.
+
+2.4. Webhook não grava registro de auditoria na tabela "lgpd_metadados"
+* Arquivo: forms_integration/supabase_webhook.js (função enviarParaSupabase)
+* Diagnóstico: A tabela public.lgpd_metadados existe no Supabase com RLS ativo,
+  porém o script do Google Forms realiza apenas o POST em /rest/v1/interessados
+  e não insere o registro correspondente de aceite em /rest/v1/lgpd_metadados.
+
+2.5. Falta de validação em atualizar_status_triagem()
+* Arquivo: desktop/services/interessados_service.py
+* Diagnóstico: Diferente de atualizar_status_interessado() e atualizar_interessado(),
+  a função atualizar_status_triagem(interessado_id, status_triagem) não valida se
+  o status pertence ao conjunto permitido {"pendente", "iniciada", "completa",
+  "Aguardando_confirmacao"} nem verifica se o UPDATE retornou linhas afetadas.
+
+2.6. Proteção contra Brute Force (5 tentativas de login) pendente
+* Arquivos: desktop/screens/login.py e supabase/functions/admin-funcionarios/index.ts
+* Diagnóstico: O requisito documentado em "09 - Autenticação e Controle de Acesso.md"
+  (bloqueio após 5 tentativas falhas consecutivas de login com aviso para acionar
+  a gestão/TI) ainda não foi implementado no cliente Desktop nem na Edge Function.
+
+--------------------------------------------------------------------------------
+3. GARGALO DE PERFORMANCE IDENTIFICADO NO TESTE DE CARGA
+--------------------------------------------------------------------------------
+
+3.1. Congelamento da interface PySide6 acima de 300 registros (Sem paginação real)
+* Arquivos: desktop/screens/home.py, desktop/screens/formularios.py e
+  desktop/screens/adotantes.py
+* Métricas medidas no teste de carga de UI:
+  - 100 registros: Home = 1.183 ms (1,18s) | Formulários = 427 ms | Adotantes = 331 ms
+  - 300 registros: Home = 4.030 ms (4,03s) | Formulários = 1.577 ms | Adotantes = 1.246 ms
+  - 500 registros: Home = 9.268 ms (9,27s) | Formulários = 4.119 ms | Adotantes = 2.939 ms
+  - 1.000 registros: Home = 20.604 ms (20,60s) | Formulários = 3.701 ms | Adotantes = 3.120 ms
+* Causa: Embora o rodapé das telas exiba "Mostrando X de Y", todos os cards e
+  linhas de tabela são instanciados de uma só vez na memória sem paginação real.
+* Solução recomendada: Implementar paginação real na UI (ex.: 24 ou 30 registros
+  por página com botões Anterior/Próxima), mantendo o tempo de renderização abaixo
+  de 350 ms independentemente do volume histórico do banco.
+
+--------------------------------------------------------------------------------
+4. HIGIENE DE REPOSITÓRIO E AMBIENTE
+--------------------------------------------------------------------------------
+
+4.1. Placeholder na chave de fallback do Webhook
+* Arquivo: forms_integration/supabase_webhook.js (linha 30)
+* Recomendação: Substituir a string de fallback inválida hardcoded no código por
+  um placeholder neutro ('SUA_GEMINI_API_KEY_AQUI'), mantendo a chave real apenas
+  nas Propriedades do Script do Google Apps Script (e opcionalmente no .env local).
+
+4.2. Dois ambientes virtuais Python locais (.venv vs desktop/venv)
+* Diagnóstico: O ambiente .venv na raiz do projeto contém todas as dependências
+  atuais (PySide6, supabase, httpx), enquanto desktop/venv contém pacotes antigos
+  (customtkinter) sem PySide6. Recomenda-se utilizar exclusivamente o .venv da raiz.
+================================================================================
