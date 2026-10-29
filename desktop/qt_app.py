@@ -1434,7 +1434,10 @@ class MainWindow(QMainWindow):
         if hasattr(self, "header") and self.header:
             self.header.hide_suggestions()
 
-        if page == "formularios" and page in self.pages:
+        if page == "inicio" and page in self.pages:
+            self.pages[page].load_data()
+            self._cached_interessados = list(getattr(self.pages[page], "data", []) or [])
+        elif page == "formularios" and page in self.pages:
             self.pages[page].load_data()
             self._cached_interessados = list(getattr(self.pages[page], "data", []) or [])
         elif page == "adotantes" and page in self.pages:
