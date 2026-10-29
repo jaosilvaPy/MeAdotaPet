@@ -10,7 +10,8 @@
  * 3. O modelo Gemini (Google AI) analisa o perfil em 3 dimensões (Estrutural,
  *    Financeira e Emocional/Comportamental) e gera um score e parecer detalhado.
  * 4. O script envia o cadastro completo + respostas brutas + avaliação da IA
- *    via HTTP POST diretamente para a tabela `public.interessados` do Supabase.
+ *    via HTTP POST diretamente para a tabela `public.interessados` do Supabase
+ *    e em seguida grava o registro de consentimento em `public.lgpd_metadados`.
  * 5. (Opcional) Salva uma cópia na planilha Google Sheets para auditoria/backup.
  * 
  * Referência: ADR-05, Dicionário de Dados (docs/Dados/08 - Dicionário de Dados.md)
@@ -25,7 +26,7 @@ const GEMINI_MODEL = 'gemini-flash-latest';
 function obterConfiguracoes() {
   const props = PropertiesService.getScriptProperties();
   return {
-    SUPABASE_URL: props.getProperty('SUPABASE_URL') || 'https://SEU_PROJETO.supabase.co/rest/v1/interessados',
+    SUPABASE_URL: props.getProperty('SUPABASE_URL') || 'https://SEU_PROJETO.supabase.co',
     SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || 'SUA_ANON_KEY_AQUI',
     GEMINI_API_KEY: props.getProperty('GEMINI_API_KEY') || 'SUA_GEMINI_API_KEY_AQUI'
   };
@@ -76,7 +77,7 @@ function onFormSubmitInstalled(e) {
     } catch (iaError) {
       Logger.log("Aviso: Falha ao chamar Gemini API: " + iaError.toString());
       resultadoIA = {
-        nivel_risco_ia_score: 50,
+        nivel_risco_ia_score: null,
         nivel_risco_ia: "Medio",
         analise_ia_detalhada: {
           resumo: "Avaliação da IA temporariamente indisponível no momento do envio. Realizar análise manual.",
@@ -86,7 +87,7 @@ function onFormSubmitInstalled(e) {
       };
     }
 
-    // 2. Envia para a tabela `interessados` do Supabase
+    // 2. Envia para as tabelas `interessados` e `lgpd_metadados` do Supabase
     enviarParaSupabase(namedValues, resultadoIA);
 
     // 3. Salva cópia na planilha do Google Sheets (backup/auditoria)
@@ -152,8 +153,8 @@ function formatarRespostas(namedValues) {
 function avaliarComGemini(respostasTexto, tentativa) {
   tentativa = tentativa || 1;
   const config = obterConfiguracoes();
-  const apiKey = config.GEMINI_API_KEY;
-  if (!apiKey) {
+  const apiKey = String(config.GEMINI_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'SUA_GEMINI_API_KEY_AQUI') {
     throw new Error('GEMINI_API_KEY não configurada nas Propriedades do Script.');
   }
 
@@ -270,11 +271,18 @@ function extrairDadosPet(namedValues) {
 function enviarParaSupabase(namedValues, resultadoIA) {
   const config = obterConfiguracoes();
 
-  let targetUrl = config.SUPABASE_URL.trim();
-  // Garante que o endpoint do REST aponta para /rest/v1/interessados
-  if (!targetUrl.includes('/rest/v1/interessados')) {
-    targetUrl = targetUrl.replace(/\/+$/, '') + '/rest/v1/interessados';
+  // Normaliza a URL base do REST para montar os endpoints de `interessados` e `lgpd_metadados`
+  let baseRestUrl = config.SUPABASE_URL.trim().replace(/\/+$/, '');
+  if (baseRestUrl.endsWith('/rest/v1/interessados')) {
+    baseRestUrl = baseRestUrl.replace(/\/rest\/v1\/interessados$/, '/rest/v1');
+  } else if (baseRestUrl.endsWith('/rest/v1/lgpd_metadados')) {
+    baseRestUrl = baseRestUrl.replace(/\/rest\/v1\/lgpd_metadados$/, '/rest/v1');
+  } else if (!baseRestUrl.endsWith('/rest/v1')) {
+    baseRestUrl = baseRestUrl + '/rest/v1';
   }
+
+  const interessadosUrl = baseRestUrl + '/interessados';
+  const lgpdMetadadosUrl = baseRestUrl + '/lgpd_metadados';
 
   const primeiro = (chave) => {
     if (namedValues[chave] && namedValues[chave][0]) {
@@ -288,9 +296,58 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     return null;
   };
 
+  // Verifica se o candidato consentiu com o termo da LGPD no formulário
+  const termosLgpd = [
+    'lgpd',
+    'consentimento',
+    'autorizo o tratamento',
+    'tratamento dos meus dados',
+    'declaro que tenho conhecimento',
+    'termo de consentimento'
+  ];
+  let consentimentoLgpd = true;
+  for (const chave in namedValues) {
+    const chaveLower = chave.toLowerCase();
+    if (termosLgpd.some((termo) => chaveLower.includes(termo))) {
+      const valores = namedValues[chave];
+      const resposta = Array.isArray(valores) ? String(valores[0] || '').trim() : String(valores || '').trim();
+      const respostaLower = resposta.toLowerCase();
+      if (
+        !respostaLower ||
+        respostaLower === 'não' ||
+        respostaLower === 'nao' ||
+        respostaLower === 'false' ||
+        respostaLower.startsWith('não ') ||
+        respostaLower.startsWith('nao ') ||
+        respostaLower.includes('recuso') ||
+        respostaLower.includes('discordo')
+      ) {
+        consentimentoLgpd = false;
+      }
+      break;
+    }
+  }
+
+  if (!consentimentoLgpd) {
+    throw new Error(
+      'Envio bloqueado: O consentimento com os termos da LGPD é obrigatório para prosseguir com a análise de adoção.'
+    );
+  }
+
+  // Gera o UUID v4 do interessado para vincular na tabela `lgpd_metadados`
+  const interessadoId =
+    typeof Utilities !== 'undefined' && typeof Utilities.getUuid === 'function'
+      ? Utilities.getUuid()
+      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          const r = (Math.random() * 16) | 0;
+          const v = c === 'x' ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
+
   const petInfo = extrairDadosPet(namedValues);
 
   const payload = {
+    id: interessadoId,
     nome: primeiro('Nome Completo') || primeiro('Nome') || 'Não informado',
     email: primeiro('Email') || primeiro('Endereço de e-mail') || '',
     telefone: primeiro('Telefone') || primeiro('WhatsApp') || '',
@@ -304,26 +361,55 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     status_triagem: 'pendente'
   };
 
-  const options = {
-    method: 'post',
-    contentType: 'application/json',
-    headers: {
-      'apikey': config.SUPABASE_ANON_KEY,
-      'Authorization': 'Bearer ' + config.SUPABASE_ANON_KEY,
-      'Prefer': 'return=minimal'
-    },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
+  const headers = {
+    'apikey': config.SUPABASE_ANON_KEY,
+    'Authorization': 'Bearer ' + config.SUPABASE_ANON_KEY,
+    'Prefer': 'return=minimal'
   };
 
-  const res = UrlFetchApp.fetch(targetUrl, options);
+  // 1. POST em /rest/v1/interessados
+  const res = UrlFetchApp.fetch(interessadosUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: headers,
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
   const status = res.getResponseCode();
 
   if (status >= 200 && status < 300) {
-    Logger.log('Sucesso: Formulário e análise da IA gravados no Supabase! Status: ' + status);
+    Logger.log('Sucesso: Formulário e análise da IA gravados em interessados! Status: ' + status);
   } else {
-    Logger.log('Erro ao gravar no Supabase (' + status + '): ' + res.getContentText());
-    throw new Error('Falha no envio para o Supabase: ' + res.getContentText());
+    Logger.log('Erro ao gravar em interessados (' + status + '): ' + res.getContentText());
+    throw new Error('Falha no envio para o Supabase (interessados): ' + res.getContentText());
+  }
+
+  // 2. POST em /rest/v1/lgpd_metadados
+  const payloadLgpd = {
+    interessado_id: interessadoId,
+    data_verificacao: new Date().toISOString(),
+    consentimento_lgpd: true
+  };
+
+  const resLgpd = UrlFetchApp.fetch(lgpdMetadadosUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: headers,
+    payload: JSON.stringify(payloadLgpd),
+    muteHttpExceptions: true
+  });
+  const statusLgpd = resLgpd.getResponseCode();
+
+  if (statusLgpd >= 200 && statusLgpd < 300) {
+    Logger.log(
+      'Sucesso: Consentimento LGPD gravado em lgpd_metadados (interessado_id=' +
+        interessadoId +
+        ')! Status: ' +
+        statusLgpd
+    );
+  } else {
+    Logger.log('Erro ao gravar em lgpd_metadados (' + statusLgpd + '): ' + resLgpd.getContentText());
+    throw new Error('Falha no envio para o Supabase (lgpd_metadados): ' + resLgpd.getContentText());
   }
 }
 
@@ -397,13 +483,28 @@ function testarComRespostaFicticia() {
     'Qual valor mensal você consegue reservar para os cuidados do animal?': ['R$150 a R$300'],
     'O que motivou o desejo de adotar um animal agora?': ['Sempre quis ter um animal de estimação'],
     'Qual seria sua reação caso o animal tivesse um comportamento inesperado?': ['Teria paciência e buscaria entender a causa'],
-    'Se o animal precisasse de um tratamento veterinário de custo alto, o que você faria?': ['Buscaria economizar ou parcelar para arcar com o tratamento']
+    'Se o animal precisasse de um tratamento veterinário de custo alto, o que você faria?': ['Buscaria economizar ou parcelar para arcar com o tratamento'],
+    'Consentimento (LGPD)': ['Declaro que tenho conhecimento e autorizo o tratamento dos meus dados pessoais conforme a LGPD.']
   };
 
   const respostasTexto = formatarRespostas(respostasTeste);
   Logger.log('Enviando para teste no Gemini...');
-  const resultado = avaliarComGemini(respostasTexto);
-  Logger.log('Resultado da IA recebido:\n' + JSON.stringify(resultado, null, 2));
+  let resultado;
+  try {
+    resultado = avaliarComGemini(respostasTexto);
+    Logger.log('Resultado da IA recebido:\n' + JSON.stringify(resultado, null, 2));
+  } catch (iaError) {
+    Logger.log('Aviso: Falha ao chamar Gemini API no teste (' + iaError.toString() + '). Usando fallback para testar o Supabase...');
+    resultado = {
+      nivel_risco_ia_score: null,
+      nivel_risco_ia: 'Medio',
+      analise_ia_detalhada: {
+        resumo: 'Avaliação da IA temporariamente indisponível no momento do envio. Realizar análise manual.',
+        pontos_positivos: ['Aguardando análise da equipe'],
+        pontos_negativos: ['Avaliação automática indisponível']
+      }
+    };
+  }
 
   Logger.log('Enviando para Supabase...');
   enviarParaSupabase(respostasTeste, resultado);
