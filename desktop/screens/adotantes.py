@@ -4,8 +4,13 @@ import re
 import unicodedata
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -18,8 +23,253 @@ from PySide6.QtWidgets import (
 )
 
 from components.home_dialogs import show_edit_record_dialog
-from services.interessados_service import listar_interessados
+from services.interessados_service import criar_interessado, listar_interessados
 from services.whatsapp import get_applicant_phone
+
+
+_TIPOS_ANIMAL = [
+    "Sem preferência",
+    "Cachorro filhote",
+    "Cachorro adulto",
+    "Gato filhote",
+    "Gato adulto",
+    "Animal idoso",
+]
+
+_TEXTO_CONSENTIMENTO = (
+    "O titular declarou ciência e autorizou o tratamento dos seus dados pessoais "
+    "para fins de análise de adoção, conforme a LGPD."
+)
+
+_AVISO_CADASTRO_MANUAL = (
+    "Este formato de cadastro é exclusivo para registrar os dados do adotante no sistema "
+    "(por exemplo, atendimentos presenciais ou por telefone).\n\n"
+    "Dessa forma, o formulário completo de triagem NÃO é avaliado pelo sistema e "
+    "NÃO há análise de compatibilidade ou pontuação da Inteligência Artificial (IA) sobre o adotante."
+)
+
+
+class _ConsentCheckBox(QCheckBox):
+    """Caixa de seleção de alto contraste para o consentimento obrigatório da LGPD."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(24, 24)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        checked = self.isChecked()
+        bg_color = QColor("#2F5D50") if checked else QColor("#FFFFFF")
+        border_color = QColor("#1F4037") if checked else QColor("#2F5D50")
+
+        pen = QPen(border_color, 2.2)
+        painter.setPen(pen)
+        painter.setBrush(bg_color)
+        painter.drawRoundedRect(2, 2, 20, 20, 5, 5)
+
+        if checked:
+            check_pen = QPen(
+                QColor("#FFFFFF"),
+                2.6,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+            painter.setPen(check_pen)
+            painter.drawLine(6, 12, 10, 16)
+            painter.drawLine(10, 16, 18, 8)
+        painter.end()
+
+
+class NovoAdotanteDialog(QDialog):
+    """Cadastro manual de adotante pela equipe (ex.: atendimento presencial ou por telefone)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Novo adotante")
+        self.setMinimumWidth(560)
+        self.setStyleSheet("""
+            QDialog { background: #FFFFFF; color: #1F2924; }
+            QLabel { color: #1F2924; background: transparent; }
+            QLabel#fieldLabel { font-weight: bold; }
+            QLineEdit, QComboBox { background: #FCFBF8; color: #1F2924; border: 1px solid #E6E2D8; border-radius: 10px; padding: 8px 12px; }
+            QFrame#warningBanner { background: #FFFBEB; border: 1.5px solid #F59E0B; border-radius: 10px; }
+            QLabel#warningBannerText { color: #92400E; font-size: 12px; }
+            QFrame#consentBox { background: #EEF5F2; border: 2px solid #2F5D50; border-radius: 10px; }
+            QPushButton#primaryButton { background: #2F5D50; color: white; border-radius: 10px; padding: 10px 18px; font-weight: bold; }
+            QPushButton#secondaryButton { background: #FCFBF8; color: #1F2924; border: 1px solid #E6E2D8; border-radius: 10px; padding: 10px 16px; font-weight: bold; }
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
+
+        title = QLabel("Cadastrar novo adotante")
+        title.setStyleSheet("font-size: 20px; font-weight: 900;")
+        layout.addWidget(title)
+
+        warning_banner = QFrame()
+        warning_banner.setObjectName("warningBanner")
+        warning_layout = QVBoxLayout(warning_banner)
+        warning_layout.setContentsMargins(12, 10, 12, 10)
+        warning_label = QLabel(
+            "<b>⚠️ Aviso importante — Apenas registro no sistema (Sem análise de IA):</b><br>"
+            "Este formato serve apenas para registrar o cadastro do adotante no sistema. "
+            "O formulário de triagem não é avaliado por aqui e este cadastro <b>não envolve "
+            "a análise da IA</b> sobre o adotante."
+        )
+        warning_label.setObjectName("warningBannerText")
+        warning_label.setWordWrap(True)
+        warning_layout.addWidget(warning_label)
+        layout.addWidget(warning_banner)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+
+        self.nome_input = self._add_field(grid, 0, 0, "Nome completo *", "Ex: Maria da Silva", span=2)
+        self.telefone_input = self._add_field(grid, 2, 0, "Telefone/WhatsApp *", "Ex: (11) 98765-4321")
+        self.email_input = self._add_field(grid, 2, 1, "E-mail *", "Ex: maria@email.com")
+        self.idade_input = self._add_field(grid, 4, 0, "Idade *", "Ex: 30")
+        self.instagram_input = self._add_field(grid, 4, 1, "Instagram", "Opcional — Ex: @maria")
+        self.endereco_input = self._add_field(grid, 6, 0, "Endereço", "Rua, número")
+        self.bairro_input = self._add_field(grid, 6, 1, "Bairro/Cidade", "Ex: Cambeba / Fortaleza")
+
+        tipo_label = QLabel("Que tipo de animal quer adotar?")
+        tipo_label.setObjectName("fieldLabel")
+        grid.addWidget(tipo_label, 8, 0)
+        self.tipo_combo = QComboBox()
+        self.tipo_combo.addItems(_TIPOS_ANIMAL)
+        grid.addWidget(self.tipo_combo, 9, 0)
+
+        self.animal_input = self._add_field(grid, 8, 1, "Animal específico de interesse", "Opcional — Ex: Thor")
+
+        layout.addLayout(grid)
+
+        # Bloco destacado de Consentimento LGPD com caixa de seleção de alto contraste
+        consent_box = QFrame()
+        consent_box.setObjectName("consentBox")
+        consent_box.setCursor(Qt.CursorShape.PointingHandCursor)
+        consent_row = QHBoxLayout(consent_box)
+        consent_row.setContentsMargins(14, 12, 14, 12)
+        consent_row.setSpacing(12)
+
+        self.consent_check = _ConsentCheckBox()
+        consent_row.addWidget(self.consent_check, 0, Qt.AlignmentFlag.AlignTop)
+
+        consent_label = QLabel(
+            f"<span style='color:#1F4037; font-weight:800;'>Consentimento LGPD obrigatório *</span><br>"
+            f"<span style='color:#1F2924;'>{_TEXTO_CONSENTIMENTO}</span>"
+        )
+        consent_label.setWordWrap(True)
+        consent_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        consent_label.mousePressEvent = lambda _e: self.consent_check.toggle()
+        consent_box.mousePressEvent = lambda _e: self.consent_check.toggle()
+        consent_row.addWidget(consent_label, 1)
+        layout.addWidget(consent_box)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton("Cancelar")
+        cancel.setObjectName("secondaryButton")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("Cadastrar adotante")
+        save.setObjectName("primaryButton")
+        save.clicked.connect(self._salvar)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+
+        self.registro_criado = None
+
+    @staticmethod
+    def _add_field(grid, row, col, label, placeholder, span=1):
+        lbl = QLabel(label)
+        lbl.setObjectName("fieldLabel")
+        grid.addWidget(lbl, row, col, 1, span)
+        field = QLineEdit()
+        field.setPlaceholderText(placeholder)
+        grid.addWidget(field, row + 1, col, 1, span)
+        return field
+
+    def _salvar(self):
+        nome = self.nome_input.text().strip()
+        telefone = self.telefone_input.text().strip()
+        email = self.email_input.text().strip()
+        idade_txt = self.idade_input.text().strip()
+
+        if not nome or not telefone or not email or not idade_txt:
+            QMessageBox.warning(self, "Campos obrigatórios", "Preencha nome, telefone, e-mail e idade.")
+            return
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            QMessageBox.warning(self, "E-mail inválido", "Informe um e-mail válido.")
+            return
+        if len(re.sub(r"\D", "", telefone)) < 10:
+            QMessageBox.warning(self, "Telefone inválido", "Informe o telefone com DDD.")
+            return
+        if not idade_txt.isdigit():
+            QMessageBox.warning(self, "Idade inválida", "Informe a idade em anos (somente números).")
+            return
+        if int(idade_txt) < 18:
+            QMessageBox.warning(
+                self,
+                "Adoção não permitida",
+                "É necessário ter atingido a maioridade (18 anos) para adotar.",
+            )
+            return
+        if not self.consent_check.isChecked():
+            QMessageBox.warning(
+                self,
+                "Consentimento obrigatório",
+                "Confirme que o titular autorizou o tratamento dos dados (LGPD).",
+            )
+            return
+
+        tipo_animal = self.tipo_combo.currentText()
+        animal_especifico = self.animal_input.text().strip()
+
+        # Chaves iguais às perguntas do Google Forms para reaproveitar a exibição atual
+        respostas = {
+            "Nome completo": [nome],
+            "Telefone/WhatsApp": [telefone],
+            "Email": [email],
+            "Idade": [idade_txt],
+            "Endereço": [self.endereco_input.text().strip()],
+            "Bairro/Cidade": [self.bairro_input.text().strip()],
+            "Instagram": [self.instagram_input.text().strip()],
+            "Que tipo de animal você quer adotar?": [tipo_animal],
+            "Já viu um animal específico nas redes sociais que te interessou? Qual?": [animal_especifico],
+            "Consentimento (LGPD)": [_TEXTO_CONSENTIMENTO],
+            "Origem do cadastro": ["Cadastro manual pela equipe (Desktop)"],
+        }
+        respostas = {k: v for k, v in respostas.items() if v and v[0]}
+
+        dados = {
+            "nome": nome,
+            "email": email,
+            "telefone": telefone,
+            "animal_interesse": animal_especifico or "Sem preferência",
+            "animal_detalhes": tipo_animal,
+            "respostas_formulario": respostas,
+        }
+
+        try:
+            self.registro_criado = criar_interessado(dados, consentimento_lgpd=True)
+        except Exception as error:
+            QMessageBox.critical(self, "Erro ao cadastrar", str(error))
+            return
+
+        protocolo = (self.registro_criado or {}).get("protocolo")
+        QMessageBox.information(
+            self,
+            "Adotante cadastrado",
+            f"{nome} foi cadastrado(a) com sucesso"
+            + (f" (protocolo #{protocolo})." if protocolo else "."),
+        )
+        self.accept()
 
 
 class AdotantesPage(QWidget):
@@ -570,13 +820,15 @@ class AdotantesPage(QWidget):
             f"Mais opções para {item.get('nome', 'adotante')}.",
         )
 
-    @staticmethod
-    def _new_adopter():
+    def _new_adopter(self):
         QMessageBox.information(
-            None,
-            "Novo adotante",
-            "Cadastro de novo adotante.",
+            self,
+            "Aviso — Cadastro Manual de Adotante",
+            _AVISO_CADASTRO_MANUAL,
         )
+        dialog = NovoAdotanteDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.load_data()
 
     # =========================================================
     # FILTROS
