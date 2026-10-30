@@ -1,4 +1,7 @@
 import copy
+import logging
+import uuid
+from datetime import datetime, timezone
 
 from services.mock_data import MOCK_INTERESSADOS
 from services.supabase_client import MOCK_MODE, supabase
@@ -90,6 +93,76 @@ def listar_interessados():
     if MOCK_MODE:
         return sorted(_mock_db, key=lambda item: item["created_at"], reverse=True)
     return supabase.table("interessados").select("*").order("created_at", desc=True).execute().data
+
+
+def criar_interessado(dados, consentimento_lgpd):
+    """Cadastra manualmente um interessado (feito pela equipe no Desktop).
+
+    Também grava o registro de consentimento em `lgpd_metadados`. Se essa
+    gravação falhar, o interessado recém-criado é removido para não deixar
+    cadastro sem consentimento registrado (exigência da LGPD).
+    """
+    if not consentimento_lgpd:
+        raise ValueError(
+            "O consentimento do titular (LGPD) é obrigatório para realizar o cadastro."
+        )
+    if not isinstance(dados, dict):
+        raise ValueError("Os dados do adotante são inválidos.")
+    for campo, rotulo in (("nome", "nome"), ("email", "e-mail"), ("telefone", "telefone")):
+        if not str(dados.get(campo) or "").strip():
+            raise ValueError(f"O campo {rotulo} é obrigatório.")
+
+    registro = {
+        "nome": str(dados["nome"]).strip(),
+        "email": str(dados["email"]).strip(),
+        "telefone": str(dados["telefone"]).strip(),
+        "animal_interesse": dados.get("animal_interesse") or "Sem preferência",
+        "animal_detalhes": dados.get("animal_detalhes") or "Sem preferência",
+        "respostas_formulario": dados.get("respostas_formulario") or {},
+        "nivel_risco_ia_score": None,
+        "nivel_risco_ia": None,
+        "analise_ia_detalhada": None,
+        "status": "em_analise",
+        "status_triagem": "pendente",
+    }
+
+    if MOCK_MODE:
+        proximo = len(_mock_db) + 1
+        registro["id"] = str(uuid.uuid4())
+        registro["protocolo"] = f"2026{proximo:03d}"
+        registro["created_at"] = datetime.now(timezone.utc).isoformat()
+        _mock_db.append(registro)
+        return registro
+
+    try:
+        resultado = supabase.table("interessados").insert(registro).execute()
+    except Exception as e:
+        logging.error("Erro ao cadastrar interessado no Supabase: %s", e)
+        raise RuntimeError("Não foi possível cadastrar o adotante no banco de dados.") from e
+
+    if not resultado.data:
+        raise RuntimeError("O banco de dados não confirmou o cadastro do adotante.")
+    criado = resultado.data[0]
+
+    try:
+        supabase.table("lgpd_metadados").insert(
+            {
+                "interessado_id": criado["id"],
+                "data_verificacao": datetime.now(timezone.utc).isoformat(),
+                "consentimento_lgpd": True,
+            }
+        ).execute()
+    except Exception as e:
+        logging.error("Erro ao registrar consentimento LGPD do interessado %s: %s", criado.get("id"), e)
+        try:
+            supabase.table("interessados").delete().eq("id", criado["id"]).execute()
+        except Exception as rollback_error:
+            logging.error("Falha ao desfazer cadastro sem consentimento: %s", rollback_error)
+        raise RuntimeError(
+            "Não foi possível registrar o consentimento LGPD. O cadastro foi cancelado."
+        ) from e
+
+    return criado
 
 
 def atualizar_status_interessado(interessado_id, status):
