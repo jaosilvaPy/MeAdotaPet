@@ -1,7 +1,12 @@
 import copy
+import json
 import logging
+import os
+import re
 import uuid
 from datetime import datetime, timezone
+
+import httpx
 
 from services.mock_data import MOCK_INTERESSADOS
 from services.supabase_client import MOCK_MODE, supabase
@@ -235,3 +240,182 @@ def atualizar_interessado(interessado, dados):
     )
     if not result.data:
         raise ValueError("Adotante não encontrado para atualização.")
+
+
+
+def _extrair_drive_file_id_de_valor(valor):
+    """Extrai o ID de um arquivo do Google Drive a partir de uma URL ou ID direto."""
+    if not valor:
+        return None
+    texto = str(valor).strip()
+
+    # 1. URLs com ?id=... ou /d/...
+    m = re.search(r"[?&]id=([A-Za-z0-9_-]{15,})", texto)
+    if m:
+        return m.group(1)
+    m = re.search(r"/d/([A-Za-z0-9_-]{15,})", texto)
+    if m:
+        return m.group(1)
+
+    # 2. ID direto salvo pelo FormApp.ItemType.FILE_UPLOAD (ex.: 1AbC... de 25 a 60 chars)
+    limpo = texto.rstrip(").]}>'\"")
+    if re.fullmatch(r"[A-Za-z0-9_-]{20,}", limpo):
+        return limpo
+
+    return None
+
+
+def extrair_ids_arquivos_drive(item):
+    """Retorna a lista de IDs de arquivos do Google Drive (ex.: cartão de vacina) vinculados ao cadastro."""
+    if not isinstance(item, dict):
+        return []
+
+    respostas = item.get("respostas_formulario")
+    if isinstance(respostas, str):
+        try:
+            respostas = json.loads(respostas)
+        except Exception:
+            respostas = {}
+    if not isinstance(respostas, dict):
+        respostas = {}
+
+    termos_anexo = ("vacin", "cartao", "cartão", "carteir", "comprovante", "anexo", "arquivo", "foto")
+    ids_encontrados = []
+
+    fontes = [respostas, {k: v for k, v in item.items() if k not in ("respostas_formulario", "id")}]
+    for fonte in fontes:
+        for chave, valor in fonte.items():
+            if chave == "_webhook_drive_url":
+                continue
+            chave_lower = str(chave).lower()
+            eh_campo_anexo = any(t in chave_lower for t in termos_anexo)
+            valores = valor if isinstance(valor, list) else [valor]
+            for v in valores:
+                if isinstance(v, dict):
+                    v = next(
+                        (v[k] for k in ("url", "file_url", "link", "id", "file_id", "fileId") if v.get(k)),
+                        "",
+                    )
+                texto_v = str(v or "").strip()
+                # Se for link explícito do Drive ou campo de vacina/anexo, extrai o file_id
+                if (
+                    "drive.google.com" in texto_v
+                    or "docs.google.com" in texto_v
+                    or "googleusercontent.com" in texto_v
+                    or eh_campo_anexo
+                ):
+                    fid = _extrair_drive_file_id_de_valor(texto_v)
+                    if fid and fid not in ids_encontrados:
+                        ids_encontrados.append(fid)
+
+    return ids_encontrados
+
+
+def excluir_arquivos_drive_ong(file_ids, webapp_url=None):
+    """Solicita ao Webhook do Google Apps Script a exclusão dos arquivos (cartão de vacina) no Google Drive da ONG."""
+    if not file_ids:
+        return True
+
+    if MOCK_MODE:
+        logging.info("[MOCK] Exclusão de arquivos do Google Drive simulada: %s", file_ids)
+        return True
+
+    if isinstance(webapp_url, list):
+        webapp_url = webapp_url[0] if webapp_url else None
+    url = (
+        str(webapp_url or "").strip()
+        or os.getenv("GOOGLE_APPS_SCRIPT_URL", "").strip()
+        or os.getenv("APPS_SCRIPT_WEBAPP_URL", "").strip()
+    )
+    if not url:
+        logging.warning(
+            "GOOGLE_APPS_SCRIPT_URL não configurada; os arquivos %s serão removidos na sincronização do Apps Script.",
+            file_ids,
+        )
+        return False
+
+    try:
+        resposta = httpx.post(
+            url,
+            json={
+                "action": "delete_drive_files",
+                "file_ids": list(file_ids),
+            },
+            follow_redirects=True,
+            timeout=15.0,
+        )
+        if resposta.status_code >= 400:
+            logging.error(
+                "Aviso: Apps Script retornou status %s ao excluir arquivos do Drive: %s",
+                resposta.status_code,
+                resposta.text,
+            )
+            return False
+        return True
+    except Exception as e:
+        logging.error("Erro ao acionar exclusão de arquivos no Google Drive (%s): %s", file_ids, e)
+        return False
+
+
+def deletar_interessado(interessado_id, dados_interessado=None):
+    """Exclui permanentemente o cadastro de um interessado (Direito ao Esquecimento - LGPD).
+
+    - Remove o registro de `public.interessados` (e `public.lgpd_metadados` via ON DELETE CASCADE).
+    - Caso o adotante tenha enviado foto do cartão de vacinação pelo Google Forms,
+      solicita também a exclusão do(s) arquivo(s) no Google Drive da ONG.
+    """
+    if isinstance(interessado_id, dict) and dados_interessado is None:
+        dados_interessado = interessado_id
+        interessado_id = dados_interessado.get("id")
+
+    if not interessado_id:
+        raise ValueError("O cadastro não possui identificador para exclusão.")
+
+    file_ids = extrair_ids_arquivos_drive(dados_interessado) if isinstance(dados_interessado, dict) else []
+    webapp_url = None
+    if isinstance(dados_interessado, dict):
+        respostas_form = dados_interessado.get("respostas_formulario")
+        if isinstance(respostas_form, dict):
+            webapp_url = respostas_form.get("_webhook_drive_url")
+
+    if MOCK_MODE:
+        for index, item in enumerate(_mock_db):
+            if item.get("id") == interessado_id:
+                for fid in extrair_ids_arquivos_drive(item):
+                    if fid not in file_ids:
+                        file_ids.append(fid)
+                _mock_db.pop(index)
+                if file_ids:
+                    excluir_arquivos_drive_ong(file_ids, webapp_url=webapp_url)
+                return True
+        raise ValueError("Adotante não encontrado para exclusão.")
+
+    try:
+        result = (
+            supabase.table("interessados")
+            .delete()
+            .eq("id", interessado_id)
+            .execute()
+        )
+    except Exception as e:
+        logging.error("Erro ao excluir interessado %s no Supabase: %s", interessado_id, e)
+        raise RuntimeError(
+            "Não foi possível excluir o cadastro do adotante no banco de dados."
+        ) from e
+
+    if not result.data:
+        raise ValueError("Adotante não encontrado ou sem permissão para exclusão.")
+
+    registro_excluido = result.data[0] if isinstance(result.data, list) and result.data else {}
+    for fid in extrair_ids_arquivos_drive(registro_excluido):
+        if fid not in file_ids:
+            file_ids.append(fid)
+    if not webapp_url and isinstance(registro_excluido, dict):
+        resp_excluido = registro_excluido.get("respostas_formulario")
+        if isinstance(resp_excluido, dict):
+            webapp_url = resp_excluido.get("_webhook_drive_url")
+
+    if file_ids:
+        excluir_arquivos_drive_ong(file_ids, webapp_url=webapp_url)
+
+    return True
