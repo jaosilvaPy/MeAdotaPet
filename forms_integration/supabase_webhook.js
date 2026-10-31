@@ -346,6 +346,19 @@ function enviarParaSupabase(namedValues, resultadoIA) {
 
   const petInfo = extrairDadosPet(namedValues);
 
+  // Salva a URL do Web App do Apps Script (se publicado) para permitir exclusão automática
+  // da foto do cartão de vacina no Google Drive quando o cadastro for excluído (LGPD)
+  try {
+    if (typeof ScriptApp !== 'undefined' && ScriptApp.getService) {
+      const webappUrl = ScriptApp.getService().getUrl();
+      if (webappUrl) {
+        namedValues['_webhook_drive_url'] = [webappUrl];
+      }
+    }
+  } catch (urlErr) {
+    // Ignora caso não esteja publicado como Web App
+  }
+
   const payload = {
     id: interessadoId,
     nome: primeiro('Nome Completo') || primeiro('Nome') || 'Não informado',
@@ -463,6 +476,54 @@ function configurarGatilho() {
     .create();
 
   Logger.log('Gatilho configurado com sucesso no formulário ' + FORM_ID);
+}
+
+// ===== EXCLUSÃO DE ARQUIVOS DO GOOGLE DRIVE (DIREITO AO ESQUECIMENTO - LGPD) =====
+function excluirArquivosDrive(fileIds) {
+  if (!Array.isArray(fileIds)) {
+    return [];
+  }
+  const removidos = [];
+  fileIds.forEach(function (rawId) {
+    const fileId = String(rawId || '').trim();
+    if (!fileId || fileId.length < 10) {
+      return;
+    }
+    try {
+      const file = DriveApp.getFileById(fileId);
+      try {
+        file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+      } catch (shareErr) {
+        Logger.log('Aviso ao revogar compartilhamento do arquivo ' + fileId + ': ' + shareErr.toString());
+      }
+      file.setTrashed(true);
+      removidos.push(fileId);
+      Logger.log('Arquivo do cartão de vacina enviado para a lixeira do Drive (LGPD): ' + fileId);
+    } catch (err) {
+      Logger.log('Erro ao excluir arquivo do Google Drive (' + fileId + '): ' + err.toString());
+    }
+  });
+  return removidos;
+}
+
+function doPost(e) {
+  try {
+    const rawBody = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    const body = JSON.parse(rawBody);
+    if (body && body.action === 'delete_drive_files') {
+      const removidos = excluirArquivosDrive(body.file_ids || []);
+      return ContentService.createTextOutput(
+        JSON.stringify({ ok: true, removidos: removidos })
+      ).setMimeType(ContentService.MimeType.JSON);
+    }
+    return ContentService.createTextOutput(
+      JSON.stringify({ ok: false, error: 'Ação não reconhecida.' })
+    ).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(
+      JSON.stringify({ ok: false, error: err.toString() })
+    ).setMimeType(ContentService.MimeType.JSON);
+  }
 }
 
 // ===== TESTE MANUAL (SEM FORMULÁRIO REAL) =====

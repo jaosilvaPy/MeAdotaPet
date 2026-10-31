@@ -2296,6 +2296,18 @@ QHeaderView::section {{
     font-weight: 700;
 }}
 
+/* Botões de ação dentro das células das tabelas */
+QTableWidget QPushButton {{
+    min-width: 28px;
+    max-width: 32px;
+    min-height: 28px;
+    max-height: 32px;
+    padding: 0px;
+    margin: 0px;
+    font-size: 13px;
+    border-radius: 8px;
+}}
+
 QScrollBar:vertical {{
     background: transparent;
     width: 10px;

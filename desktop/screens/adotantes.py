@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
 )
 
 from components.home_dialogs import show_edit_record_dialog
-from services.interessados_service import criar_interessado, listar_interessados
+from services.interessados_service import (
+    criar_interessado,
+    deletar_interessado,
+    listar_interessados,
+)
 from services.whatsapp import get_applicant_phone
 
 
@@ -474,16 +478,16 @@ class AdotantesPage(QWidget):
         )
 
         self.table.setWordWrap(True)
-        self.table.verticalHeader().setDefaultSectionSize(58)
+        self.table.verticalHeader().setDefaultSectionSize(64)
 
         widths = [
-            34,
-            230,
-            230,
-            240,
-            125,
-            140,
-            110,
+            32,
+            210,
+            175,
+            165,
+            105,
+            105,
+            85,
         ]
 
         for column, width in enumerate(widths):
@@ -612,7 +616,7 @@ class AdotantesPage(QWidget):
                 ),
             )
 
-            # Ações (apenas edição de cadastro)
+            # Ações (edição de cadastro e exclusão LGPD)
             self.table.setCellWidget(
                 row,
                 6,
@@ -660,9 +664,11 @@ class AdotantesPage(QWidget):
         layout.addWidget(avatar)
 
         details = QVBoxLayout()
+        details.setContentsMargins(0, 0, 0, 0)
         details.setSpacing(1)
 
         person = QLabel(name)
+        person.setWordWrap(True)
         person.setStyleSheet(
             "color: #1F2924; font-weight: 700;"
         )
@@ -693,6 +699,7 @@ class AdotantesPage(QWidget):
         sub_text = " · ".join(sub_parts) if sub_parts else "Dados complementares não informados"
 
         meta = QLabel(sub_text)
+        meta.setWordWrap(True)
         meta.setStyleSheet(
             "color: #6E7B73; font-size: 10px;"
         )
@@ -718,6 +725,7 @@ class AdotantesPage(QWidget):
             or "Bairro/Cidade não informado"
         )
         label = QLabel(f"{bairro_cidade}\n{endereco}")
+        label.setWordWrap(True)
         label.setObjectName("muted")
         return label
 
@@ -781,21 +789,120 @@ class AdotantesPage(QWidget):
         cell = QWidget()
 
         layout = QHBoxLayout(cell)
-        layout.setContentsMargins(2, 2, 2, 2)
-        layout.setSpacing(3)
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(6)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        button = QPushButton("✏️")
-        button.setToolTip("Editar cadastro")
-        button.setObjectName("tableAction")
-        button.clicked.connect(
+        edit_button = QPushButton("✏️")
+        edit_button.setToolTip("Editar cadastro")
+        edit_button.setObjectName("tableActionEdit")
+        edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit_button.setStyleSheet(
+            """
+            QPushButton#tableActionEdit {
+                min-width: 30px;
+                max-width: 32px;
+                min-height: 30px;
+                max-height: 32px;
+                padding: 0px;
+                border-radius: 8px;
+                background: #E3EFEA;
+                color: #2F5D50;
+                border: 1px solid #B8D1C8;
+                font-size: 13px;
+            }
+            QPushButton#tableActionEdit:hover {
+                background: #2F5D50;
+                color: #FFFFFF;
+                border-color: #2F5D50;
+            }
+            """
+        )
+        edit_button.clicked.connect(
             lambda checked=False, target=item: self._edit_adopter(target)
         )
-        layout.addWidget(button)
+        layout.addWidget(edit_button)
+
+        delete_button = QPushButton("🗑️")
+        delete_button.setToolTip(
+            "Excluir cadastro a pedido do titular (Direito ao Esquecimento - LGPD)"
+        )
+        delete_button.setObjectName("tableActionDanger")
+        delete_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete_button.setStyleSheet(
+            """
+            QPushButton#tableActionDanger {
+                min-width: 30px;
+                max-width: 32px;
+                min-height: 30px;
+                max-height: 32px;
+                padding: 0px;
+                border-radius: 8px;
+                background: #FBECE9;
+                color: #B83B2B;
+                border: 1px solid #F3CFC8;
+                font-size: 13px;
+            }
+            QPushButton#tableActionDanger:hover {
+                background: #F6DCD7;
+                border-color: #B83B2B;
+            }
+            """
+        )
+        delete_button.clicked.connect(
+            lambda checked=False, target=item: self._delete_adopter(target)
+        )
+        layout.addWidget(delete_button)
 
         return cell
 
     def _edit_adopter(self, item):
         show_edit_record_dialog(self, item, self.load_data)
+
+    def _delete_adopter(self, item):
+        if not isinstance(item, dict):
+            return
+
+        interessado_id = item.get("id")
+        nome = str(item.get("nome") or "este adotante").strip()
+        protocolo = item.get("protocolo")
+        identificacao = f"{nome} (protocolo #{protocolo})" if protocolo else nome
+
+        resposta = QMessageBox.question(
+            self,
+            "Confirmar exclusão de dados (LGPD)",
+            (
+                f"Tem certeza que deseja excluir permanentemente o cadastro de {identificacao}?\n\n"
+                "Esta ação atende à solicitação do titular (Direito ao Esquecimento - LGPD) "
+                "e removerá definitivamente:\n"
+                "• Os dados pessoais e respostas do formulário no banco de dados;\n"
+                "• Os metadados de auditoria LGPD;\n"
+                "• A foto do cartão de vacinação enviada para o Google Drive da ONG.\n\n"
+                "Esta operação não poderá ser desfeita."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if resposta != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            deletar_interessado(interessado_id, dados_interessado=item)
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Erro ao excluir cadastro",
+                str(error),
+            )
+            return
+
+        QMessageBox.information(
+            self,
+            "Cadastro excluído (LGPD)",
+            f"Os dados e anexos de {nome} foram removidos permanentemente do sistema e do Google Drive da ONG.",
+        )
+        self.load_data()
 
     def focar_adotante(self, item):
         if not isinstance(item, dict):
