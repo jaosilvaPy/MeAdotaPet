@@ -28,11 +28,15 @@ from services.whatsapp import build_whatsapp_url
 
 
 class DashboardHome(QWidget):
+    PAGE_SIZE = 12  # 12 cards por página (4 linhas de 3 cards)
+
     def __init__(self, auto_load: bool = True):
         super().__init__()
 
         self.data = []
-        self.cards_refs = []  # Para guardar as referências dos cards para o filtro
+        self.cards_refs = []  # Para guardar as referências dos cards da página atual
+        self.current_page = 1
+        self.total_pages = 1
 
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(18, 18, 18, 18)
@@ -96,26 +100,76 @@ class DashboardHome(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+        agora = datetime.now(timezone.utc)
+        sete_dias_atras = agora - timedelta(days=7)
+        catorze_dias_atras = agora - timedelta(days=14)
+        inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
+        inicio_mes = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+        # 1. Novos cadastros (últimos 7 dias) e comparativo com os 7 dias anteriores
+        novos_7_dias = sum(
+            1
+            for i in self.data
+            if self._parse_date(i.get("created_at")) >= sete_dias_atras
+        )
+        novos_semana_anterior = sum(
+            1
+            for i in self.data
+            if catorze_dias_atras <= self._parse_date(i.get("created_at")) < sete_dias_atras
+        )
+        if novos_semana_anterior > 0:
+            diff = novos_7_dias - novos_semana_anterior
+            perc = int((diff / novos_semana_anterior) * 100)
+            badge_novos = f"+{perc}%" if perc > 0 else f"{perc}%"
+        else:
+            badge_novos = "Últimos 7 dias"
+
+        # 2. Em análise de IA (status_triagem == 'iniciada')
+        em_analise_ia = sum(
+            1
+            for i in self.data
+            if str(i.get("status_triagem") or "").strip().lower() == "iniciada"
+        )
+
+        # 3. Aguardando entrevista (status_triagem == 'completa') e quantos entraram hoje
+        aguardando_entrevista = sum(
+            1
+            for i in self.data
+            if str(i.get("status_triagem") or "").strip().lower() == "completa"
+        )
+        entrevistas_hoje = sum(
+            1
+            for i in self.data
+            if str(i.get("status_triagem") or "").strip().lower() == "completa"
+            and self._parse_date(i.get("created_at")) >= inicio_hoje
+        )
+        badge_entrevistas = f"{entrevistas_hoje} hoje" if entrevistas_hoje > 0 else "Triagem concluída"
+
+        # 4. Aprovações no mês vigente (decisão humana status == 'aprovado' filtrada pelo mês corrente)
+        nomes_meses = [
+            "", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+            "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+        ]
+        nome_mes = nomes_meses[agora.month]
+        aprovacoes_mes = sum(
+            1
+            for i in self.data
+            if str(i.get("status") or "").strip().lower() == "aprovado"
+            and self._parse_date(i.get("created_at")) >= inicio_mes
+        )
 
         cards = [
             (
                 "Novos cadastros (7 dias)",
-                sum(
-                    self._parse_date(i.get("created_at")) >= week_ago
-                    for i in self.data
-                ),
-                "+14%",
+                novos_7_dias,
+                badge_novos,
                 "♙",
                 "#E3EFEA",
                 "#2F5D50",
             ),
             (
-                "Em analise de IA",
-                sum(
-                    i.get("status_triagem") == "iniciada"
-                    for i in self.data
-                ),
+                "Em análise de IA",
+                em_analise_ia,
                 "Tempo real",
                 "✧",
                 "#E3EFEA",
@@ -123,24 +177,16 @@ class DashboardHome(QWidget):
             ),
             (
                 "Aguardando entrevista",
-                sum(
-                    i.get("status_triagem") == "completa"
-                    for i in self.data
-                ),
-                "3 hoje",
+                aguardando_entrevista,
+                badge_entrevistas,
                 "▣",
                 "#E3EFEA",
                 "#2F5D50",
             ),
             (
-                "Aprovacoes no mes",
-                sum(
-                    self._get_ia_classification(
-                        i.get("nivel_risco_ia_score")
-                    ) == "Aprovado"
-                    for i in self.data
-                ),
-                None,
+                "Aprovações no mês",
+                aprovacoes_mes,
+                nome_mes,
                 "✓",
                 "#F6E5DF",
                 "#8C3F27",
@@ -223,7 +269,7 @@ class DashboardHome(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar por Nome, E-mail ou Pet...")
         self.search.setFixedWidth(280)
-        self.search.textChanged.connect(self._filter)
+        self.search.textChanged.connect(self._on_search_changed)
 
         risk_row.addWidget(self.search)
         outer.addLayout(risk_row)
@@ -255,13 +301,57 @@ class DashboardHome(QWidget):
         self.scroll_area.setWidget(self.cards_container)
         self.layout.addWidget(self.scroll_area, 1)
 
+        footer_bar = QHBoxLayout()
+        footer_bar.setContentsMargins(4, 2, 4, 0)
+        footer_bar.setSpacing(10)
+
         self.pagination = QLabel("Mostrando 0 de 0 adotantes")
         self.pagination.setObjectName("pagination")
+        footer_bar.addWidget(self.pagination)
 
-        self.layout.addWidget(
-            self.pagination,
-            alignment=Qt.AlignmentFlag.AlignRight,
+        footer_bar.addStretch()
+
+        btn_style = """
+            QPushButton {
+                background: #FFFFFF;
+                color: #2F5D50;
+                border: 1px solid #D5DDD8;
+                border-radius: 8px;
+                padding: 5px 12px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:hover:enabled {
+                background: #E3EFEA;
+                border-color: #2F5D50;
+            }
+            QPushButton:disabled {
+                background: #F4F2EC;
+                color: #9CA6A0;
+                border-color: #E6E2D8;
+            }
+        """
+
+        self.prev_page_btn = QPushButton("← Anterior")
+        self.prev_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prev_page_btn.setStyleSheet(btn_style)
+        self.prev_page_btn.clicked.connect(self._prev_page)
+
+        self.page_info_label = QLabel("Página 1 de 1")
+        self.page_info_label.setStyleSheet(
+            "color: #4A5750; font-size: 12px; font-weight: 700; padding: 0 4px;"
         )
+
+        self.next_page_btn = QPushButton("Próxima →")
+        self.next_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.next_page_btn.setStyleSheet(btn_style)
+        self.next_page_btn.clicked.connect(self._next_page)
+
+        footer_bar.addWidget(self.prev_page_btn)
+        footer_bar.addWidget(self.page_info_label)
+        footer_bar.addWidget(self.next_page_btn)
+
+        self.layout.addLayout(footer_bar)
 
     # =========================================================
     # CARREGAMENTO DOS DADOS (AGORA PUXA DO BANCO/SERVIÇO)
@@ -293,20 +383,6 @@ class DashboardHome(QWidget):
     # =========================================================
 
     def _render_cards(self):
-        # Limpar cards existentes
-        for i in reversed(range(self.cards_layout.count())):
-            widget = self.cards_layout.itemAt(i).widget()
-            if widget:
-                widget.setParent(None)
-
-        self.cards_refs = []
-
-        # Apenas cria os cards e guarda as referências
-        for item in self.data:
-            card_widget = self._create_card(item)
-            self.cards_refs.append((item, card_widget))
-
-        # O _filter agora faz o trabalho inteligente de posicionar na grade!
         self._filter()
 
     def _create_card(self, item):
@@ -624,19 +700,19 @@ class DashboardHome(QWidget):
         else:
             return "Aprovado"
 
+    def _clear_cards_grid(self):
+        for i in reversed(range(self.cards_layout.count())):
+            item_layout = self.cards_layout.takeAt(i)
+            widget = item_layout.widget() if item_layout else None
+            if widget is not None:
+                widget.deleteLater()
+        self.cards_refs = []
+
     def _filter(self):
         query = self.search.text().strip().lower()
-        visible = 0
+        filtrados = []
 
-        # Passo 1: Remover todos os cards da grade (limpa os buracos)
-        for item, card_widget in self.cards_refs:
-            self.cards_layout.removeWidget(card_widget)
-            card_widget.hide()
-
-        row, col = 0, 0
-
-        # Passo 2: Adicionar na grade apenas os cards que passam no filtro, um ao lado do outro
-        for item, card_widget in self.cards_refs:
+        for item in self.data:
             raw_score = item.get("nivel_risco_ia_score")
             try:
                 score = int(raw_score) if raw_score is not None else None
@@ -661,28 +737,63 @@ class DashboardHome(QWidget):
                 or query in " ".join(str(value) for value in item.values()).lower()
             )
 
-            show = risk_match and text_match
+            if risk_match and text_match:
+                filtrados.append(item)
 
-            # Reflow: Se deve mostrar, recoloca na posição correta e incrementa colunas/linhas
-            if show:
-                self.cards_layout.addWidget(card_widget, row, col)
-                card_widget.show()
-                visible += 1
-                col += 1
+        total_filtrados = len(filtrados)
+        self.total_pages = max(1, (total_filtrados + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.current_page = max(1, min(self.current_page, self.total_pages))
 
-                # Quebra de linha da grade (limite de 3 colunas)
-                if col > 2:
-                    col = 0
-                    row += 1
+        inicio = (self.current_page - 1) * self.PAGE_SIZE
+        fim = min(inicio + self.PAGE_SIZE, total_filtrados)
+        pagina_itens = filtrados[inicio:fim]
 
-        self.pagination.setText(
-            f"Mostrando {visible} de {len(self.data)} adotantes")
+        self._clear_cards_grid()
+
+        row, col = 0, 0
+        for item in pagina_itens:
+            card_widget = self._create_card(item)
+            self.cards_refs.append((item, card_widget))
+            self.cards_layout.addWidget(card_widget, row, col)
+            col += 1
+            if col > 2:
+                col = 0
+                row += 1
+
+        if total_filtrados == 0:
+            self.pagination.setText(f"Mostrando 0 de {len(self.data)} adotantes")
+        else:
+            self.pagination.setText(
+                f"Mostrando {inicio + 1}–{fim} de {total_filtrados} adotantes"
+                + (f" (total: {len(self.data)})" if total_filtrados != len(self.data) else "")
+            )
+
+        self.page_info_label.setText(f"Página {self.current_page} de {self.total_pages}")
+        self.prev_page_btn.setEnabled(self.current_page > 1)
+        self.next_page_btn.setEnabled(self.current_page < self.total_pages)
+
+    def _on_search_changed(self):
+        self.current_page = 1
+        self._filter()
+
+    def _prev_page(self):
+        if self.current_page > 1:
+            self.current_page -= 1
+            self._filter()
+            self.scroll_area.verticalScrollBar().setValue(0)
+
+    def _next_page(self):
+        if self.current_page < self.total_pages:
+            self.current_page += 1
+            self._filter()
+            self.scroll_area.verticalScrollBar().setValue(0)
 
     def _set_risk(self, value):
         for key, button in self.risk_buttons.items():
             button.setChecked(key == value)
 
         self.selected_risk = value
+        self.current_page = 1
         self._filter()
 
     @staticmethod
