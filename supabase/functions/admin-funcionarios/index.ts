@@ -7,6 +7,10 @@ const corsHeaders = {
 };
 
 const allowedRoles = new Set(["admin", "atendente", "voluntario"]);
+const MAX_LOGIN_ATTEMPTS = 5;
+const BLOCKED_ACCOUNT_MESSAGE =
+  "Conta bloqueada por segurança após 5 tentativas falhas consecutivas de login. " +
+  "Entre em contato com os responsáveis pela TI/Gestão da ONG para averiguação e desbloqueio.";
 
 function response(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -54,6 +58,81 @@ Deno.serve(async (request) => {
       return null;
     };
 
+    if (body.action === "register_failed_login") {
+      const email = String(body.email ?? "").trim();
+      if (!email) {
+        return response(400, { error: "Informe o e-mail." });
+      }
+      const authUser = await findAuthUserByEmail(email);
+      if (!authUser) {
+        return response(200, {
+          data: {
+            tentativas: 0,
+            max_tentativas: MAX_LOGIN_ATTEMPTS,
+            bloqueado: false,
+          },
+        });
+      }
+
+      const currentMeta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+      const tentativasAnteriores = Number(currentMeta.tentativas_falhas_login ?? 0);
+      const tentativas = tentativasAnteriores + 1;
+      const bloqueado = tentativas >= MAX_LOGIN_ATTEMPTS || Boolean(currentMeta.bloqueado_brute_force);
+
+      const { error: metaError } = await adminClient.auth.admin.updateUserById(authUser.id, {
+        user_metadata: {
+          ...currentMeta,
+          tentativas_falhas_login: tentativas,
+          bloqueado_brute_force: bloqueado,
+        },
+      });
+      if (metaError) {
+        console.error("Erro ao registrar tentativa falha em user_metadata:", metaError);
+      }
+
+      if (bloqueado) {
+        const { error: blockError } = await adminClient
+          .from("usuarios_ong")
+          .update({
+            ativo: false,
+            solicitou_redefinicao_senha: false,
+          })
+          .eq("id", authUser.id);
+        if (blockError) {
+          console.error("Erro ao bloquear conta em usuarios_ong:", blockError);
+        }
+      }
+
+      return response(200, {
+        data: {
+          tentativas,
+          max_tentativas: MAX_LOGIN_ATTEMPTS,
+          bloqueado,
+        },
+      });
+    }
+
+    if (body.action === "clear_failed_login") {
+      const email = String(body.email ?? "").trim();
+      if (!email) {
+        return response(200, { data: { tentativas: 0, bloqueado: false } });
+      }
+      const authUser = await findAuthUserByEmail(email);
+      if (authUser) {
+        const currentMeta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+        if (currentMeta.tentativas_falhas_login || currentMeta.bloqueado_brute_force) {
+          await adminClient.auth.admin.updateUserById(authUser.id, {
+            user_metadata: {
+              ...currentMeta,
+              tentativas_falhas_login: 0,
+              bloqueado_brute_force: false,
+            },
+          });
+        }
+      }
+      return response(200, { data: { tentativas: 0, bloqueado: false } });
+    }
+
     if (
       body.action === "check_reset_status" ||
       body.action === "reset_password" ||
@@ -67,6 +146,11 @@ Deno.serve(async (request) => {
       if (!authUser) {
         return response(404, { error: "Nenhum funcionário encontrado com este e-mail." });
       }
+      const currentMeta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+      const bloqueadoBruteForce =
+        Boolean(currentMeta.bloqueado_brute_force) ||
+        Number(currentMeta.tentativas_falhas_login ?? 0) >= MAX_LOGIN_ATTEMPTS;
+
       const { data: profile, error: profileError } = await adminClient
         .from("usuarios_ong")
         .select("id, ativo, deve_redefinir_senha, solicitou_redefinicao_senha")
@@ -74,6 +158,11 @@ Deno.serve(async (request) => {
         .maybeSingle();
       if (profileError || !profile) {
         return response(404, { error: "Perfil de funcionário não localizado em usuarios_ong." });
+      }
+      if (bloqueadoBruteForce) {
+        return response(403, {
+          error: BLOCKED_ACCOUNT_MESSAGE,
+        });
       }
       if (profile.ativo === false) {
         return response(403, {
@@ -116,6 +205,11 @@ Deno.serve(async (request) => {
 
       const { error: updateAuthError } = await adminClient.auth.admin.updateUserById(authUser.id, {
         password: newPassword,
+        user_metadata: {
+          ...currentMeta,
+          tentativas_falhas_login: 0,
+          bloqueado_brute_force: false,
+        },
       });
       if (updateAuthError) {
         return response(400, { error: updateAuthError.message });
@@ -166,7 +260,10 @@ Deno.serve(async (request) => {
         {
           email: email.trim(),
           email_confirm: true,
-          user_metadata: { nome: nome.trim() },
+          user_metadata: {
+            ...(authData.user.user_metadata ?? {}),
+            nome: nome.trim(),
+          },
         },
       );
       if (authUpdateError) {
@@ -226,7 +323,12 @@ Deno.serve(async (request) => {
         email: email.trim(),
         password: initialPassword,
         email_confirm: true,
-        user_metadata: { nome: nome.trim(), cargo: cargo?.trim() ?? "" },
+        user_metadata: {
+          nome: nome.trim(),
+          cargo: cargo?.trim() ?? "",
+          tentativas_falhas_login: 0,
+          bloqueado_brute_force: false,
+        },
       });
       if (createError || !created.user) {
         return response(400, { error: createError?.message ?? "Não foi possível criar o acesso." });
@@ -296,6 +398,17 @@ Deno.serve(async (request) => {
     if (body.action === "authorize_reset") {
       const { id } = body;
       if (!id) return response(400, { error: "Funcionário inválido." });
+      const { data: targetUser } = await adminClient.auth.admin.getUserById(id);
+      if (targetUser?.user) {
+        const currentMeta = (targetUser.user.user_metadata ?? {}) as Record<string, unknown>;
+        await adminClient.auth.admin.updateUserById(id, {
+          user_metadata: {
+            ...currentMeta,
+            tentativas_falhas_login: 0,
+            bloqueado_brute_force: false,
+          },
+        });
+      }
       const { error } = await adminClient
         .from("usuarios_ong")
         .update({ deve_redefinir_senha: true })
@@ -334,6 +447,21 @@ Deno.serve(async (request) => {
       const updateFields: Record<string, unknown> = { ativo: novoAtivo };
       if (!novoAtivo) {
         updateFields.solicitou_redefinicao_senha = false;
+      } else {
+        // Ao desbloquear/reativar manualmente a conta, exige alteração imediata da senha no próximo login
+        // e zera o contador de tentativas falhas de brute force.
+        updateFields.deve_redefinir_senha = true;
+        const { data: targetUser } = await adminClient.auth.admin.getUserById(id);
+        if (targetUser?.user) {
+          const currentMeta = (targetUser.user.user_metadata ?? {}) as Record<string, unknown>;
+          await adminClient.auth.admin.updateUserById(id, {
+            user_metadata: {
+              ...currentMeta,
+              tentativas_falhas_login: 0,
+              bloqueado_brute_force: false,
+            },
+          });
+        }
       }
       const { error } = await adminClient
         .from("usuarios_ong")

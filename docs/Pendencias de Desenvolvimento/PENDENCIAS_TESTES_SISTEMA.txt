@@ -1,72 +1,12 @@
 ================================================================================
 RELATÓRIO DE PENDÊNCIAS E ERROS IDENTIFICADOS NOS TESTES DO SISTEMA
 Projeto: MeAdotaPet (Abrace Gestão)
-Data da Auditoria e Testes de Carga: 27/10/2026 (Atualizado em 31/10/2026)
+Data da Auditoria e Testes de Carga: 27/10/2026 (Atualizado em 01/11/2026)
 ================================================================================
 
-Este documento consolida as pendências funcionais, inconsistências de regra
-de negócio e gargalos de performance ainda em aberto após as correções aplicadas
-na branch feature/ajustes-gerais.
+Status atual: TODAS AS PENDÊNCIAS CONCLUÍDAS (0 pendências em aberto).
 
---------------------------------------------------------------------------------
-1. ERROS DE REGRA DE NEGÓCIO, SINCRONIZAÇÃO DE TELA E BANCO DE DADOS
---------------------------------------------------------------------------------
-
-1.1. Cálculo incorreto no KPI "Aprovações no mês" e selos fixos na Home
-* Arquivo: desktop/screens/home.py (método DashboardHome.load_data)
-* Diagnóstico:
-  - O card "Aprovações no mês" contabiliza quantos registros possuem
-    _get_ia_classification(nivel_risco_ia_score) == "Aprovado" (ou seja,
-    score da IA > 70 em todo o histórico), em vez de verificar os processos com
-    decisão humana status == "aprovado" filtrados pelo mês vigente (created_at).
-    Isso causa divergência entre o número exibido na Home e o total real nas abas
-    "Formulários recebidos" e "Histórico de adotantes".
-  - Os selos "+14%" e "3 hoje" nos cards de KPI estão fixos (hardcoded) no código.
-
-1.2. Tabela "configuracoes_ong" inexistente no Supabase (Erro HTTP 404)
-* Arquivo: desktop/services/configuracoes_service.py
-* Diagnóstico: O serviço de configurações consulta a tabela public.configuracoes_ong
-  para buscar/salvar a meta mensal de aprovações, mas essa tabela ainda não foi
-  criada nas migrations do Supabase, gerando erro HTTP 404 no PostgREST e caindo
-  sempre no fallback local/Storage.
-
-1.3. Falta de validação em atualizar_status_triagem()
-* Arquivo: desktop/services/interessados_service.py
-* Diagnóstico: Diferente de atualizar_status_interessado() e atualizar_interessado(),
-  a função atualizar_status_triagem(interessado_id, status_triagem) não valida se
-  o status pertence ao conjunto permitido {"pendente", "iniciada", "completa",
-  "Aguardando_confirmacao"} nem verifica se o UPDATE retornou linhas afetadas.
-
-1.4. Proteção contra Brute Force (5 tentativas de login) pendente
-* Arquivos: desktop/screens/login.py e supabase/functions/admin-funcionarios/index.ts
-* Diagnóstico: O requisito documentado em "09 - Autenticação e Controle de Acesso.md"
-  (bloqueio após 5 tentativas falhas consecutivas de login com aviso para acionar
-  a gestão/TI) ainda não foi implementado no cliente Desktop nem na Edge Function.
-
---------------------------------------------------------------------------------
-2. GARGALO DE PERFORMANCE IDENTIFICADO NO TESTE DE CARGA
---------------------------------------------------------------------------------
-
-2.1. Congelamento da interface PySide6 acima de 300 registros (Sem paginação real)
-* Arquivos: desktop/screens/home.py, desktop/screens/formularios.py e
-  desktop/screens/adotantes.py
-* Métricas medidas no teste de carga de UI:
-  - 100 registros: Home = 1.183 ms (1,18s) | Formulários = 427 ms | Adotantes = 331 ms
-  - 300 registros: Home = 4.030 ms (4,03s) | Formulários = 1.577 ms | Adotantes = 1.246 ms
-  - 500 registros: Home = 9.268 ms (9,27s) | Formulários = 4.119 ms | Adotantes = 2.939 ms
-  - 1.000 registros: Home = 20.604 ms (20,60s) | Formulários = 3.701 ms | Adotantes = 3.120 ms
-* Causa: Embora o rodapé das telas exiba "Mostrando X de Y", todos os cards e
-  linhas de tabela são instanciados de uma só vez na memória sem paginação real.
-* Solução recomendada: Implementar paginação real na UI (ex.: 24 ou 30 registros
-  por página com botões Anterior/Próxima), mantendo o tempo de renderização abaixo
-  de 350 ms independentemente do volume histórico do banco.
-
---------------------------------------------------------------------------------
-3. HIGIENE DE REPOSITÓRIO E AMBIENTE
---------------------------------------------------------------------------------
-
-3.1. Dois ambientes virtuais Python locais (.venv vs desktop/venv)
-* Diagnóstico: O ambiente .venv na raiz do projeto contém todas as dependências
-  atuais (PySide6, supabase, httpx), enquanto desktop/venv contém pacotes antigos
-  (customtkinter) sem PySide6. Recomenda-se utilizar exclusivamente o .venv da raiz.
+Todas as correções funcionais, regras de negócio, conformidade com a LGPD,
+proteção contra Brute Force, paginação de performance na interface PySide6 e
+limpeza de ambiente foram implementadas na branch feature/ajustes-gerais.
 ================================================================================

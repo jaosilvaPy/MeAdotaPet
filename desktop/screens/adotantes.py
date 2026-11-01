@@ -135,7 +135,7 @@ class NovoAdotanteDialog(QDialog):
         grid.setVerticalSpacing(6)
 
         self.nome_input = self._add_field(grid, 0, 0, "Nome completo *", "Ex: Maria da Silva", span=2)
-        self.telefone_input = self._add_field(grid, 2, 0, "Telefone/WhatsApp *", "Ex: (11) 98765-4321")
+        self.telefone_input = self._add_field(grid, 2, 0, "Telefone/WhatsApp *", "Ex: (85) 98765-4321")
         self.email_input = self._add_field(grid, 2, 1, "E-mail *", "Ex: maria@email.com")
         self.idade_input = self._add_field(grid, 4, 0, "Idade *", "Ex: 30")
         self.instagram_input = self._add_field(grid, 4, 1, "Instagram", "Opcional — Ex: @maria")
@@ -277,11 +277,15 @@ class NovoAdotanteDialog(QDialog):
 
 
 class AdotantesPage(QWidget):
+    PAGE_SIZE = 12  # 12 adotantes por página
+
     def __init__(self, auto_load: bool = True):
         super().__init__()
 
         self.data = []
         self.selected_status = "todos"
+        self.current_page = 1
+        self.total_pages = 1
 
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(24, 22, 24, 24)
@@ -441,7 +445,7 @@ class AdotantesPage(QWidget):
             "Buscar por nome, e-mail, telefone ou bairro..."
         )
         self.search.setFixedWidth(320)
-        self.search.textChanged.connect(self._filter)
+        self.search.textChanged.connect(self._on_search_changed)
 
         layout.addWidget(self.search)
 
@@ -495,15 +499,59 @@ class AdotantesPage(QWidget):
 
         self.layout.addWidget(self.table, 1)
 
+        footer_bar = QHBoxLayout()
+        footer_bar.setContentsMargins(4, 2, 4, 0)
+        footer_bar.setSpacing(10)
+
         self.pagination = QLabel(
             "Mostrando 0 de 0 adotantes"
         )
         self.pagination.setObjectName("pagination")
+        footer_bar.addWidget(self.pagination)
 
-        self.layout.addWidget(
-            self.pagination,
-            alignment=Qt.AlignmentFlag.AlignRight,
+        footer_bar.addStretch()
+
+        btn_style = """
+            QPushButton {
+                background: #FFFFFF;
+                color: #2F5D50;
+                border: 1px solid #D5DDD8;
+                border-radius: 8px;
+                padding: 5px 12px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:hover:enabled {
+                background: #E3EFEA;
+                border-color: #2F5D50;
+            }
+            QPushButton:disabled {
+                background: #F4F2EC;
+                color: #9CA6A0;
+                border-color: #E6E2D8;
+            }
+        """
+
+        self.prev_page_btn = QPushButton("← Anterior")
+        self.prev_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prev_page_btn.setStyleSheet(btn_style)
+        self.prev_page_btn.clicked.connect(self._prev_page)
+
+        self.page_info_label = QLabel("Página 1 de 1")
+        self.page_info_label.setStyleSheet(
+            "color: #4A5750; font-size: 12px; font-weight: 700; padding: 0 4px;"
         )
+
+        self.next_page_btn = QPushButton("Próxima →")
+        self.next_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.next_page_btn.setStyleSheet(btn_style)
+        self.next_page_btn.clicked.connect(self._next_page)
+
+        footer_bar.addWidget(self.prev_page_btn)
+        footer_bar.addWidget(self.page_info_label)
+        footer_bar.addWidget(self.next_page_btn)
+
+        self.layout.addLayout(footer_bar)
 
     # =========================================================
     # DADOS
@@ -564,9 +612,13 @@ class AdotantesPage(QWidget):
     # =========================================================
 
     def _render_table(self):
-        self.table.setRowCount(len(self.data))
+        self._filter()
 
-        for row, item in enumerate(self.data):
+    def _populate_table_page(self, pagina_itens):
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(pagina_itens))
+
+        for row, item in enumerate(pagina_itens):
             # Checkbox
             checkbox = QCheckBox()
             self.table.setCellWidget(row, 0, checkbox)
@@ -622,8 +674,6 @@ class AdotantesPage(QWidget):
                 6,
                 self._actions_cell(item),
             )
-
-        self._filter()
 
     # =========================================================
     # CÉLULAS
@@ -910,6 +960,7 @@ class AdotantesPage(QWidget):
         self._set_status("todos")
         termo = str(item.get("nome") or item.get("email") or "").strip()
         self.search.setText(termo)
+        self.current_page = 1
         self._filter()
         for row in range(self.table.rowCount()):
             if not self.table.isRowHidden(row):
@@ -946,14 +997,30 @@ class AdotantesPage(QWidget):
             button.setChecked(key == value)
 
         self.selected_status = value
+        self.current_page = 1
         self._filter()
+
+    def _on_search_changed(self):
+        self.current_page = 1
+        self._filter()
+
+    def _prev_page(self):
+        if self.current_page > 1:
+            self.current_page -= 1
+            self._filter()
+            self.table.scrollToTop()
+
+    def _next_page(self):
+        if self.current_page < self.total_pages:
+            self.current_page += 1
+            self._filter()
+            self.table.scrollToTop()
 
     def _filter(self):
         query = self.search.text().strip().lower()
+        filtrados = []
 
-        visible = 0
-
-        for row, item in enumerate(self.data):
+        for item in self.data:
             status_match = (
                 self.selected_status == "todos"
                 or item.get("status") == self.selected_status
@@ -981,20 +1048,32 @@ class AdotantesPage(QWidget):
                 or query in searchable
             )
 
-            show = status_match and text_match
+            if status_match and text_match:
+                filtrados.append(item)
 
-            self.table.setRowHidden(
-                row,
-                not show,
+        total_filtrados = len(filtrados)
+        self.total_pages = max(1, (total_filtrados + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.current_page = max(1, min(self.current_page, self.total_pages))
+
+        inicio = (self.current_page - 1) * self.PAGE_SIZE
+        fim = min(inicio + self.PAGE_SIZE, total_filtrados)
+        pagina_itens = filtrados[inicio:fim]
+
+        self._populate_table_page(pagina_itens)
+
+        if total_filtrados == 0:
+            self.pagination.setText(
+                f"Mostrando 0 de {len(self.data)} adotantes"
+            )
+        else:
+            self.pagination.setText(
+                f"Mostrando {inicio + 1}–{fim} de {total_filtrados} adotantes"
+                + (f" (total: {len(self.data)})" if total_filtrados != len(self.data) else "")
             )
 
-            if show:
-                visible += 1
-
-        self.pagination.setText(
-            f"Mostrando {visible} de "
-            f"{len(self.data)} adotantes"
-        )
+        self.page_info_label.setText(f"Página {self.current_page} de {self.total_pages}")
+        self.prev_page_btn.setEnabled(self.current_page > 1)
+        self.next_page_btn.setEnabled(self.current_page < self.total_pages)
 
     # =========================================================
     # UTILITÁRIOS

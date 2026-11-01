@@ -13,7 +13,11 @@ from PySide6.QtWidgets import (
 )
 
 from services.funcionarios_service import (
+    MENSAGEM_CONTA_BLOQUEADA,
     autenticar_funcionario_mock,
+    limpar_falhas_login,
+    registrar_falha_login,
+    verificar_bloqueio_brute_force,
     verificar_status_redefinicao,
 )
 from services.interessados_service import listar_interessados
@@ -22,6 +26,8 @@ from services.supabase_client import MOCK_MODE, supabase
 
 def autenticar_credenciais_usuario(email: str, password: str) -> dict:
     """Executa a validação de credenciais e perfil do funcionário (Mock ou Supabase)."""
+    verificar_bloqueio_brute_force(email)
+
     if MOCK_MODE:
         return autenticar_funcionario_mock(email, password)
 
@@ -34,7 +40,22 @@ def autenticar_credenciais_usuario(email: str, password: str) -> dict:
         )
     except Exception as error:
         logging.error("Falha na autenticação Supabase: %s", error)
-        raise ValueError("E-mail ou senha inválidos.") from error
+        falha = registrar_falha_login(email)
+        if falha.get("bloqueado"):
+            raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA) from error
+        restantes = falha["max_tentativas"] - falha["tentativas"]
+        raise ValueError(
+            f"E-mail ou senha inválidos. Tentativa {falha['tentativas']} de "
+            f"{falha['max_tentativas']} (restam {restantes} antes do bloqueio)."
+        ) from error
+
+    user_meta = getattr(result.user, "user_metadata", None) or {}
+    if isinstance(user_meta, dict) and user_meta.get("bloqueado_brute_force") is True:
+        try:
+            supabase.auth.sign_out()
+        except Exception:
+            pass
+        raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
 
     try:
         profile_response = (
@@ -78,6 +99,8 @@ def autenticar_credenciais_usuario(email: str, password: str) -> dict:
         raise RuntimeError(
             "Sua conta está desativada. Entre em contato com a Administração da ONG."
         )
+
+    limpar_falhas_login(email)
 
     role = str(profile.get("role") or "").strip().lower()
     nome = profile.get("nome") or (

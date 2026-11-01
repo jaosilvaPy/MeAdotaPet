@@ -194,15 +194,35 @@ def atualizar_status_interessado(interessado_id, status):
         raise ValueError("Adotante não encontrado para atualizar.")
 
 
-def atualizar_status_triagem(interessado_id,status_triagem):
+def atualizar_status_triagem(interessado_id, status_triagem):
+    if status_triagem not in {"pendente", "iniciada", "completa", "Aguardando_confirmacao"}:
+        raise ValueError("Status de triagem inválido.")
+    if not interessado_id:
+        raise ValueError("O cadastro não possui identificador para atualização.")
+
     if MOCK_MODE:
         for item in _mock_db:
             if item["id"] == interessado_id:
                 item["status_triagem"] = status_triagem
                 return
-        raise ValueError("Interessado não encontrado.")
-    supabase.table("interessados").update(
-        {"status_triagem": status_triagem}).eq("id",interessado_id).execute()
+        raise ValueError("Adotante não encontrado.")
+
+    try:
+        result = (
+            supabase.table("interessados")
+            .update({"status_triagem": status_triagem})
+            .eq("id", interessado_id)
+            .select("id")
+            .execute()
+        )
+    except Exception as e:
+        logging.error("Erro ao atualizar status_triagem do interessado %s: %s", interessado_id, e)
+        raise RuntimeError(
+            "Não foi possível atualizar a etapa da triagem no banco de dados."
+        ) from e
+
+    if not result.data:
+        raise ValueError("Adotante não encontrado para atualizar.")
 
 
 def atualizar_interessado(interessado, dados):
@@ -240,7 +260,6 @@ def atualizar_interessado(interessado, dados):
     )
     if not result.data:
         raise ValueError("Adotante não encontrado para atualização.")
-
 
 
 def _extrair_drive_file_id_de_valor(valor):
