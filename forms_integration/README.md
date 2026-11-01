@@ -15,9 +15,10 @@ O arquivo `supabase_webhook.js` **não roda localmente** nesta máquina e não �
 Para segurança e boas práticas (evitando deixar chaves hardcoded no código):
 1. No menu lateral esquerdo do Apps Script, clique no ícone de engrenagem (**Configurações do projeto**).
 2. Role até a seção **Propriedades do script** e clique em **Editar propriedades do script**.
-3. Adicione as três propriedades:
-   * `GEMINI_API_KEY`: Sua chave de API do Google Gemini (obtida no Google AI Studio).
-   * `SUPABASE_URL`: A URL da tabela do Supabase (ex.: `https://SEU_PROJETO.supabase.co/rest/v1/interessados`).
+3. Adicione as propriedades abaixo:
+   * `GEMINI_API_KEY`: Sua chave de API principal do Google Gemini (obtida no Google AI Studio).
+   * `GEMINI_API_KEYS` *(Opcional - Recomendado para alto volume)*: Lista de chaves Gemini separadas por vírgula (ex.: `AIzaSyChave1, AIzaSyChave2`) para balanceamento de carga Round-Robin automático, multiplicando o limite de 15 RPM do plano gratuito.
+   * `SUPABASE_URL`: A URL base ou endpoint da tabela do Supabase (ex.: `https://SEU_PROJETO.supabase.co`).
    * `SUPABASE_ANON_KEY`: A chave pública anônima (`anon key`) do Supabase.
 4. Salve as propriedades.
 
@@ -35,8 +36,10 @@ Quando o formulário contém upload de arquivos, o Google Forms cria automaticam
 * **Para novas submissões:** O webhook atualizado ajusta automaticamente a permissão dos arquivos para visualização com link.
 * **Para arquivos já recebidos:** No Google Drive, localize a pasta de respostas de arquivos do formulário, clique com o botão direito em **Compartilhar** e configure o **Acesso geral** para **Qualquer pessoa com o link (Leitor)**. Isso permite que o aplicativo Desktop baixe e exiba as miniaturas e ampliações de imagens e PDFs dos comprovantes diretamente.
 
-### 6. Limites e Capacidade Operacional (Conta Gratuita da ONG)
+### 6. Limites, Balanceamento de Carga e Fila Anti-Pico (Conta Gratuita da ONG)
+* **Escalonador com `LockService` + Round-Robin:** O webhook utiliza `LockService.getScriptLock()` (`reservarSlotGemini`) para espaçar atomicamente as chamadas ao Gemini em intervalos de `4.100 ms` por chave e alternar em *Round-Robin* entre múltiplas chaves (`GEMINI_API_KEYS`) e modelos da família Flash (`gemini-flash-latest`, `gemini-2.5-flash`, `gemini-2.0-flash`).
+* **Fila Persistente Anti-Pico (100% com análise da IA):** Se dezenas ou centenas de candidatos enviarem o formulário exatamente no mesmo segundo (ex.: campanha viral nas redes sociais) e o tempo de espera ultrapassar a janela da execução imediata ou ocorrer erro `429`/`503`, a submissão é armazenada com segurança em `FILA_SUBMISSOES_IA_V1` (`PropertiesService`) e processada em segundo plano pelo gatilho automático de 1 minuto (`processarFilaSubmissoesIA`) até que **100% dos candidatos sejam gravados no Supabase com o parecer completo da IA**.
 * **Modelo da IA:** Sempre utilize a linha Gemini Flash (ex: `gemini-2.5-flash` ou `gemini-1.5-flash`). Evite o modelo Gemini Pro, que restringe a apenas 50 requisições diárias no plano gratuito.
-* **Cota Gemini Free Tier:** 1.500 requisições/dia (RPD) e 15 requisições/minuto (RPM). Capacidade de processamento de até **45.000 cadastros/mês** com custo zero.
+* **Cota Gemini Free Tier:** 1.500 requisições/dia (RPD) e 15 requisições/minuto (RPM) por chave. Capacidade de processamento de até **45.000 cadastros/mês** por chave com custo zero.
 * **Apps Script Free Tier:** 90 minutos de execução de gatilhos por dia (~2.160 envios/dia).
 * **Supabase Free Tier:** 500 MB de armazenamento (~100.000 cadastros completos armazenados na tabela `interessados`).
