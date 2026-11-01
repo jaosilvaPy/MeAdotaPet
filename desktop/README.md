@@ -38,3 +38,11 @@ Sem `.env` (ou com os valores de exemplo), tudo continua rodando em modo mock.
 - `screens/home.py`: tela principal de visão geral.
 - `services/`: integrações com Supabase e outros serviços.
 - `assets/`: imagens, ícones e demais recursos visuais.
+
+## Integração Google Forms -> Gemini AI -> Supabase (`LockService` e Fila Anti-Pico)
+
+A ingestão pública dos formulários de adoção ocorre via Google Apps Script no arquivo [`../forms_integration/supabase_webhook.js`](../forms_integration/supabase_webhook.js) (documentado em detalhes em [`../forms_integration/README.md`](../forms_integration/README.md)):
+
+- **Onde foi implementado:** diretamente em [`forms_integration/supabase_webhook.js`](../forms_integration/supabase_webhook.js), nas funções `reservarSlotGemini()`, `avaliarComGemini()`, `enfileirarSubmissaoParaIA()` e `processarFilaSubmissoesIA()`.
+- **O que o `LockService` faz:** utiliza `LockService.getScriptLock()` junto ao `PropertiesService` para reservar atomicamente slots de tempo (`4.100 ms` por chave para respeitar os 15 RPM gratuitos do Gemini) e alternar em *Round-Robin* entre chaves (`GEMINI_API_KEYS`) e modelos da família Flash (`gemini-flash-latest`, `gemini-2.5-flash`, `gemini-2.0-flash`), liberando o lock imediatamente antes do `Utilities.sleep()` para não bloquear execuções concorrentes.
+- **Garantia de 100% de Análise da IA em Picos:** caso um pico massivo de envios simultâneos ultrapasse a janela imediata de execução (`180s`) ou atinja rate-limit temporário (`HTTP 429`/`503`), a submissão é armazenada na fila persistente `FILA_SUBMISSOES_IA_V1` e processada em segundo plano por um gatilho automático de 1 minuto (`processarFilaSubmissoesIA`), garantindo que 100% dos candidatos sejam salvos em `public.interessados` e `public.lgpd_metadados` com o parecer completo da IA.
