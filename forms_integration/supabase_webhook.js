@@ -44,20 +44,27 @@ const CHAVE_FILA_SUBMISSOES = 'FILA_SUBMISSOES_IA_V1';
 // Credenciais (Recomendado: definir em Arquivo > Configurações do projeto > Propriedades do script)
 function obterConfiguracoes() {
   const props = PropertiesService.getScriptProperties();
-  const chaveUnica = props.getProperty('GEMINI_API_KEY') || 'SUA_GEMINI_API_KEY_AQUI';
+
+  const MINHA_CHAVE_GEMINI = 'SUA_GEMINI_API_KEY_AQUI';
+  const MEU_SUPABASE_URL = 'https://SEU_PROJETO.supabase.co';
+  const MEU_SUPABASE_KEY = 'SUA_ANON_KEY_AQUI';
+
+  const propKey = (props.getProperty('GEMINI_API_KEY') || '').trim();
+  const chaveUnica = propKey.indexOf('AIza') === 0 ? propKey : MINHA_CHAVE_GEMINI.trim();
+
   const multiplasChavesRaw = props.getProperty('GEMINI_API_KEYS') || '';
   const listaChaves = multiplasChavesRaw
     .split(',')
     .map(function (k) { return k.trim(); })
-    .filter(function (k) { return k && k !== 'SUA_GEMINI_API_KEY_AQUI'; });
+    .filter(function (k) { return k.indexOf('AIza') === 0; });
 
-  if (listaChaves.length === 0 && chaveUnica && chaveUnica !== 'SUA_GEMINI_API_KEY_AQUI') {
-    listaChaves.push(chaveUnica.trim());
+  if (listaChaves.length === 0 && chaveUnica && chaveUnica.indexOf('AIza') === 0) {
+    listaChaves.push(chaveUnica);
   }
 
   return {
-    SUPABASE_URL: props.getProperty('SUPABASE_URL') || 'https://SEU_PROJETO.supabase.co',
-    SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || 'SUA_ANON_KEY_AQUI',
+    SUPABASE_URL: props.getProperty('SUPABASE_URL') || MEU_SUPABASE_URL,
+    SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || MEU_SUPABASE_KEY,
     GEMINI_API_KEY: chaveUnica,
     GEMINI_API_KEYS: listaChaves
   };
@@ -429,7 +436,7 @@ function avaliarComGemini(respostasTexto, tentativa, usarSlotControlado, apiKeyF
     }
   }
 
-  if (!apiKey || apiKey === 'SUA_GEMINI_API_KEY_AQUI') {
+  if (!apiKey || apiKey.indexOf('AIza') !== 0) {
     throw new Error('GEMINI_API_KEY não configurada nas Propriedades do Script.');
   }
 
