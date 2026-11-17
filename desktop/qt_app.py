@@ -1434,7 +1434,10 @@ class MainWindow(QMainWindow):
         if hasattr(self, "header") and self.header:
             self.header.hide_suggestions()
 
-        if page == "formularios" and page in self.pages:
+        if page == "inicio" and page in self.pages:
+            self.pages[page].load_data()
+            self._cached_interessados = list(getattr(self.pages[page], "data", []) or [])
+        elif page == "formularios" and page in self.pages:
             self.pages[page].load_data()
             self._cached_interessados = list(getattr(self.pages[page], "data", []) or [])
         elif page == "adotantes" and page in self.pages:
@@ -2291,6 +2294,18 @@ QHeaderView::section {{
     padding: 10px 12px;
     font-size: 12px;
     font-weight: 700;
+}}
+
+/* Botões de ação dentro das células das tabelas */
+QTableWidget QPushButton {{
+    min-width: 28px;
+    max-width: 32px;
+    min-height: 28px;
+    max-height: 32px;
+    padding: 0px;
+    margin: 0px;
+    font-size: 13px;
+    border-radius: 8px;
 }}
 
 QScrollBar:vertical {{

@@ -1,0 +1,12 @@
+================================================================================
+RELATÓRIO DE PENDÊNCIAS E ERROS IDENTIFICADOS NOS TESTES DO SISTEMA
+Projeto: MeAdotaPet (Abrace Gestão)
+Data da Auditoria e Testes de Carga: 27/10/2026 (Atualizado em 01/11/2026)
+================================================================================
+
+Status atual: TODAS AS PENDÊNCIAS CONCLUÍDAS (0 pendências em aberto).
+
+Todas as correções funcionais, regras de negócio, conformidade com a LGPD,
+proteção contra Brute Force, paginação de performance na interface PySide6 e
+limpeza de ambiente foram implementadas na branch feature/ajustes-gerais.
+================================================================================
