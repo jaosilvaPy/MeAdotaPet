@@ -47,6 +47,7 @@ Para segurança e boas práticas (evitando deixar chaves hardcoded no código):
    * `GEMINI_API_KEYS` *(Opcional - Recomendado para alto volume)*: Lista de chaves Gemini separadas por vírgula (ex.: `AIzaSyChave1, AIzaSyChave2`) para balanceamento de carga Round-Robin automático, multiplicando o limite de 15 RPM do plano gratuito.
    * `SUPABASE_URL`: A URL base do projeto no Supabase (ex.: `https://SEU_PROJETO.supabase.co`).
    * `SUPABASE_ANON_KEY`: A chave pública anônima (`anon key`) do Supabase.
+   * `ONG_SLUG`: O slug da ONG dona deste formulário, conforme a tabela `public.ongs` (ex.: `abrace`). Se omitido, usa `abrace`. Veja [docs/MULTI_TENANT_ONGS.md](../docs/MULTI_TENANT_ONGS.md).
 4. Salve as propriedades.
 
 ### 3. Instalar o Gatilho (Trigger)

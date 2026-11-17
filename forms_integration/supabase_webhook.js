@@ -65,6 +65,9 @@ function obterConfiguracoes() {
   return {
     SUPABASE_URL: props.getProperty('SUPABASE_URL') || MEU_SUPABASE_URL,
     SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || MEU_SUPABASE_KEY,
+    // Multi-tenant: slug da ONG dona deste formulário (tabela public.ongs).
+    // Cada ONG publica seu próprio Apps Script com a propriedade ONG_SLUG.
+    ONG_SLUG: (props.getProperty('ONG_SLUG') || 'abrace').trim().toLowerCase(),
     GEMINI_API_KEY: chaveUnica,
     GEMINI_API_KEYS: listaChaves
   };
@@ -679,7 +682,9 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     nivel_risco_ia: resultadoIA.nivel_risco_ia,
     analise_ia_detalhada: resultadoIA.analise_ia_detalhada,
     status: 'em_analise',
-    status_triagem: 'pendente'
+    status_triagem: 'pendente',
+    // O banco resolve ong_id a partir do slug (trigger public.sync_ong_slug)
+    ong_slug: config.ONG_SLUG
   };
 
   const headers = {

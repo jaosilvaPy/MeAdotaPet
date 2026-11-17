@@ -242,13 +242,43 @@ Deno.serve(async (request) => {
 
     const { data: caller, error: callerError } = await adminClient
       .from("usuarios_ong")
-      .select("role, ativo")
+      .select("role, ativo, ong_id, ong_slug")
       .eq("id", authData.user.id)
       .maybeSingle();
     if (callerError) throw new Error("Não foi possível validar o perfil administrativo.");
     if (caller?.ativo === false) {
       return response(403, { error: "Sua conta está desativada." });
     }
+
+    // Multi-tenant: este cliente usa service_role (ignora o RLS), então toda
+    // consulta/alteração de equipe abaixo é filtrada explicitamente pela ONG
+    // do chamador. Um admin nunca enxerga nem altera membros de outra ONG.
+    const callerOngId: string | null = caller?.ong_id ?? null;
+
+    // Busca um membro da equipe garantindo que pertence à ONG do chamador
+    const findTeamMember = async (id: string) => {
+      const { data: target, error: targetError } = await adminClient
+        .from("usuarios_ong")
+        .select("id, role, ativo")
+        .eq("id", id)
+        .eq("ong_id", callerOngId)
+        .maybeSingle();
+      if (targetError) throw new Error("Não foi possível validar o funcionário.");
+      return target;
+    };
+
+    // Quantidade de administradores da ONG do chamador
+    const countOngAdmins = async (onlyActive: boolean) => {
+      let query = adminClient
+        .from("usuarios_ong")
+        .select("id", { count: "exact", head: true })
+        .eq("ong_id", callerOngId)
+        .eq("role", "admin");
+      if (onlyActive) query = query.eq("ativo", true);
+      const { count, error } = await query;
+      if (error) throw new Error("Não foi possível validar os administradores.");
+      return count ?? 0;
+    };
 
     if (body.action === "update_self") {
       const { nome, email } = body;
@@ -284,13 +314,17 @@ Deno.serve(async (request) => {
     if (caller?.role !== "admin") {
       return response(403, { error: "Apenas administradores podem gerenciar a equipe." });
     }
+    if (!callerOngId) {
+      return response(403, { error: "Seu perfil não está vinculado a nenhuma ONG." });
+    }
 
     if (body.action === "list") {
       const { data, error } = await adminClient
         .from("usuarios_ong")
         .select(
-          "id, nome, cargo, role, ativo, deve_redefinir_senha, solicitou_redefinicao_senha, created_at"
+          "id, nome, cargo, role, ativo, deve_redefinir_senha, solicitou_redefinicao_senha, created_at, ong_slug"
         )
+        .eq("ong_id", callerOngId)
         .order("nome");
       if (error) throw new Error("Não foi possível carregar a equipe.");
       const authUsers = [];
@@ -341,6 +375,9 @@ Deno.serve(async (request) => {
         ativo: true,
         deve_redefinir_senha: true,
         solicitou_redefinicao_senha: false,
+        // O novo membro herda sempre a ONG do admin (nunca do corpo da requisição)
+        ong_id: callerOngId,
+        ong_slug: caller?.ong_slug,
       });
       if (profileError) {
         const { error: rollbackError } = await adminClient.auth.admin.deleteUser(created.user.id);
@@ -355,21 +392,10 @@ Deno.serve(async (request) => {
       if (!id || !nome?.trim() || !email?.trim() || !allowedRoles.has(role)) {
         return response(400, { error: "Dados do funcionário inválidos." });
       }
-      const { data: target, error: targetError } = await adminClient
-        .from("usuarios_ong")
-        .select("id, role, ativo")
-        .eq("id", id)
-        .maybeSingle();
-      if (targetError) throw new Error("Não foi possível validar o funcionário.");
+      const target = await findTeamMember(id);
       if (!target) return response(404, { error: "Funcionário não encontrado." });
       if (target.role === "admin" && role !== "admin" && target.ativo !== false) {
-        const { count, error } = await adminClient
-          .from("usuarios_ong")
-          .select("id", { count: "exact", head: true })
-          .eq("role", "admin")
-          .eq("ativo", true);
-        if (error) throw new Error("Não foi possível validar os administradores.");
-        if ((count ?? 0) <= 1) {
+        if ((await countOngAdmins(true)) <= 1) {
           return response(409, { error: "O sistema precisa manter ao menos um administrador ativo." });
         }
       }
@@ -385,7 +411,8 @@ Deno.serve(async (request) => {
       const { error: profileError } = await adminClient
         .from("usuarios_ong")
         .update({ nome: nome.trim(), cargo: cargo?.trim() || null, role })
-        .eq("id", id);
+        .eq("id", id)
+        .eq("ong_id", callerOngId);
       if (profileError) {
         throw new Error(
           "O acesso foi atualizado, mas o perfil não foi salvo. "
@@ -398,6 +425,9 @@ Deno.serve(async (request) => {
     if (body.action === "authorize_reset") {
       const { id } = body;
       if (!id) return response(400, { error: "Funcionário inválido." });
+      if (!(await findTeamMember(id))) {
+        return response(404, { error: "Funcionário não encontrado." });
+      }
       const { data: targetUser } = await adminClient.auth.admin.getUserById(id);
       if (targetUser?.user) {
         const currentMeta = (targetUser.user.user_metadata ?? {}) as Record<string, unknown>;
@@ -412,7 +442,8 @@ Deno.serve(async (request) => {
       const { error } = await adminClient
         .from("usuarios_ong")
         .update({ deve_redefinir_senha: true })
-        .eq("id", id);
+        .eq("id", id)
+        .eq("ong_id", callerOngId);
       if (error) throw new Error("Não foi possível autorizar a redefinição de senha.");
       return response(200, {
         data: { id, deve_redefinir_senha: true },
@@ -426,21 +457,10 @@ Deno.serve(async (request) => {
       if (!novoAtivo && id === authData.user.id) {
         return response(400, { error: "Não é possível desativar sua própria conta." });
       }
-      const { data: target, error: targetError } = await adminClient
-        .from("usuarios_ong")
-        .select("id, role, ativo")
-        .eq("id", id)
-        .maybeSingle();
-      if (targetError) throw new Error("Não foi possível validar o funcionário.");
+      const target = await findTeamMember(id);
       if (!target) return response(404, { error: "Funcionário não encontrado." });
       if (!novoAtivo && target.role === "admin" && target.ativo !== false) {
-        const { count, error } = await adminClient
-          .from("usuarios_ong")
-          .select("id", { count: "exact", head: true })
-          .eq("role", "admin")
-          .eq("ativo", true);
-        if (error) throw new Error("Não foi possível validar os administradores.");
-        if ((count ?? 0) <= 1) {
+        if ((await countOngAdmins(true)) <= 1) {
           return response(409, { error: "O sistema precisa manter ao menos um administrador ativo." });
         }
       }
@@ -466,7 +486,8 @@ Deno.serve(async (request) => {
       const { error } = await adminClient
         .from("usuarios_ong")
         .update(updateFields)
-        .eq("id", id);
+        .eq("id", id)
+        .eq("ong_id", callerOngId);
       if (error) throw new Error("Não foi possível alterar o status do funcionário.");
       return response(200, { data: { id, ativo: novoAtivo } });
     }
@@ -476,20 +497,10 @@ Deno.serve(async (request) => {
       if (!id || id === authData.user.id) {
         return response(400, { error: "Não é possível remover sua própria conta." });
       }
-      const { data: target, error: targetError } = await adminClient
-        .from("usuarios_ong")
-        .select("id, role")
-        .eq("id", id)
-        .maybeSingle();
-      if (targetError) throw new Error("Não foi possível validar o funcionário.");
+      const target = await findTeamMember(id);
       if (!target) return response(404, { error: "Funcionário não encontrado." });
       if (target.role === "admin") {
-        const { count, error } = await adminClient
-          .from("usuarios_ong")
-          .select("id", { count: "exact", head: true })
-          .eq("role", "admin");
-        if (error) throw new Error("Não foi possível validar os administradores.");
-        if ((count ?? 0) <= 1) {
+        if ((await countOngAdmins(false)) <= 1) {
           return response(409, { error: "O sistema precisa manter ao menos um administrador." });
         }
       }

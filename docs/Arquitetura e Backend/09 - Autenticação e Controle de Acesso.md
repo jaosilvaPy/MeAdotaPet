@@ -10,7 +10,7 @@ Como o sistema **não possui contas para adotantes** (eles interagem apenas por 
 |---|---|---|
 |Gestor da ONG|Email e Senha|Garante segurança máxima para o aplicativo Desktop (on-premise), evitando a exposição de chaves privilegiadas (`service_role`) no código cliente.|
 
-A arquitetura é pensada para suportar a separação das organizações (`organizacao_id`) para suportar um modelo multi-tenant.
+A arquitetura é multi-tenant: cada registro pertence a uma ONG (`ong_id` + `ong_slug`, tabela mestre `public.ongs`) e o RLS isola os dados entre instituições. Detalhes em [MULTI_TENANT_ONGS.md](../MULTI_TENANT_ONGS.md).
 
 ## 2. Abandono do Magic Link para o App Desktop
 
