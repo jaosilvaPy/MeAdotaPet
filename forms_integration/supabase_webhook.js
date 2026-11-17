@@ -20,6 +20,13 @@
  *    via HTTP POST (com retry automático) para `public.interessados` e grava
  *    o aceite em `public.lgpd_metadados`.
  *
+ * Multi-Database (um projeto Supabase por ONG):
+ *   O destino é escolhido por submissão, a partir da pergunta "ONG de destino"
+ *   (pré-preenchida pelo link `<Web App>/exec?ong=<slug>`, ver doGet). Sem
+ *   parâmetro, vale a ONG padrão (`ONG_SLUG`, padrão 'abrace'). Como a ONG faz
+ *   parte das respostas, a fila anti-pico preserva o destino automaticamente.
+ *   Docs: docs/ARQUITETURA_MULTI_BANCO.md
+ *
  * Referência: ADR-05, Dicionário de Dados (docs/Dados/08 - Dicionário de Dados.md)
  * =============================================================================
  */
@@ -63,18 +70,103 @@ function obterConfiguracoes() {
   }
 
   return {
+    // Banco da ABRACE (mantido nas propriedades já existentes do script)
     SUPABASE_URL: props.getProperty('SUPABASE_URL') || MEU_SUPABASE_URL,
     SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || MEU_SUPABASE_KEY,
-    // Multi-tenant: slug da ONG dona deste formulário (tabela public.ongs).
-    // Cada ONG publica seu próprio Apps Script com a propriedade ONG_SLUG.
-    ONG_SLUG: (props.getProperty('ONG_SLUG') || 'abrace').trim().toLowerCase(),
+    // ONG usada quando a submissão não informa destino (padrão: 'abrace')
+    ONG_SLUG: (props.getProperty('ONG_SLUG') || ONG_PADRAO).trim().toLowerCase(),
     GEMINI_API_KEY: chaveUnica,
     GEMINI_API_KEYS: listaChaves
   };
 }
 
+// ===== MULTI-DATABASE: UM PROJETO SUPABASE POR ONG =====
+const ONG_PADRAO = 'abrace';
+// Título da pergunta do formulário que guarda a ONG de destino (pode ser
+// sobrescrito pela propriedade PERGUNTA_ONG). Deve ser pré-preenchida pelo link.
+const PERGUNTA_ONG_PADRAO = 'ONG de destino';
+
+// Bancos conhecidos. Somente chaves PÚBLICAS (anon / sb_publishable_), que são
+// protegidas pelo RLS. A ABRACE usa SUPABASE_URL/SUPABASE_ANON_KEY das
+// propriedades; outras ONGs podem ser incluídas/sobrescritas pela propriedade
+// ONGS_SUPABASE (JSON: {"slug": {"nome": "...", "url": "...", "anonKey": "..."}}).
+const ONGS_SUPABASE_PADRAO = {
+  'bola-de-pelo': {
+    nome: 'Bola de Pelo Fortaleza',
+    url: 'https://wtadzslcgppoyitwqmcz.supabase.co',
+    anonKey: 'sb_publishable_y11gc8EGPH1DhJqQU02Sjg_BYp6JECM'
+  }
+};
+
+function obterOngsSupabase() {
+  const props = PropertiesService.getScriptProperties();
+  const config = obterConfiguracoes();
+  const ongs = {};
+  ongs[ONG_PADRAO] = { nome: 'ABRACE', url: config.SUPABASE_URL, anonKey: config.SUPABASE_ANON_KEY };
+  Object.keys(ONGS_SUPABASE_PADRAO).forEach(function (slug) {
+    ongs[slug] = ONGS_SUPABASE_PADRAO[slug];
+  });
+  const extraRaw = props.getProperty('ONGS_SUPABASE');
+  if (extraRaw) {
+    try {
+      const extra = JSON.parse(extraRaw);
+      Object.keys(extra).forEach(function (slug) {
+        ongs[String(slug).trim().toLowerCase()] = extra[slug];
+      });
+    } catch (err) {
+      Logger.log('Aviso: propriedade ONGS_SUPABASE inválida (JSON): ' + err.toString());
+    }
+  }
+  return ongs;
+}
+
+// Aceita o slug ('bola-de-pelo') ou o nome exibido ('Bola de Pelo Fortaleza')
+function normalizarSlugOng(valor, ongs) {
+  const texto = String(valor || '').trim().toLowerCase();
+  if (!texto) return '';
+  if (ongs[texto]) return texto;
+  const porNome = Object.keys(ongs).filter(function (slug) {
+    return String(ongs[slug].nome || '').trim().toLowerCase() === texto;
+  });
+  return porNome.length ? porNome[0] : '';
+}
+
+/**
+ * Decide em qual banco a submissão será gravada.
+ * Ordem: resposta da pergunta "ONG de destino" -> propriedade ONG_SLUG -> 'abrace'.
+ */
+function obterDestinoOng(namedValues) {
+  const props = PropertiesService.getScriptProperties();
+  const ongs = obterOngsSupabase();
+  const pergunta = String(props.getProperty('PERGUNTA_ONG') || PERGUNTA_ONG_PADRAO).trim().toLowerCase();
+
+  let informado = '';
+  for (const chave in namedValues || {}) {
+    if (String(chave).trim().toLowerCase() === pergunta) {
+      const valor = namedValues[chave];
+      informado = Array.isArray(valor) ? String(valor[0] || '') : String(valor || '');
+      break;
+    }
+  }
+
+  let slug = normalizarSlugOng(informado, ongs);
+  if (informado && !slug) {
+    Logger.log('Aviso: ONG de destino desconhecida ("' + informado + '"); usando a ONG padrão.');
+  }
+  if (!slug) slug = normalizarSlugOng(obterConfiguracoes().ONG_SLUG, ongs) || ONG_PADRAO;
+
+  const ong = ongs[slug];
+  if (!ong || !ong.url || !ong.anonKey) {
+    throw new Error('Banco Supabase da ONG "' + slug + '" não está configurado no Apps Script.');
+  }
+  if (String(ong.anonKey).indexOf('sb_secret_') === 0) {
+    throw new Error('A ONG "' + slug + '" está configurada com chave secreta; use apenas a chave pública.');
+  }
+  return { slug: slug, nome: ong.nome || slug, url: ong.url, anonKey: ong.anonKey };
+}
+
 const SYSTEM_PROMPT = `
-Você é um assistente de triagem da ONG Abrace, especializada em adoção responsável de animais.
+Você é um assistente de triagem de uma ONG de proteção animal, especializada em adoção responsável de animais.
 Sua tarefa é analisar as respostas de um candidato a adotante, enviadas pelo Formulário de Adoção,
 e atribuir uma pontuação de compatibilidade (score de 0 a 100) indicando o quão preparado esse
 candidato está para adotar um animal com responsabilidade.
@@ -580,10 +672,12 @@ function fetchSupabaseComRetry(url, options, maxTentativas) {
 
 // ===== ENVIO DE DADOS PARA O SUPABASE =====
 function enviarParaSupabase(namedValues, resultadoIA) {
-  const config = obterConfiguracoes();
+  // Multi-Database: cada ONG tem o próprio projeto Supabase
+  const destino = obterDestinoOng(namedValues);
+  Logger.log('Destino da submissão: ' + destino.nome + ' (' + destino.slug + ')');
 
   // Normaliza a URL base do REST para montar os endpoints de `interessados` e `lgpd_metadados`
-  let baseRestUrl = config.SUPABASE_URL.trim().replace(/\/+$/, '');
+  let baseRestUrl = String(destino.url).trim().replace(/\/+$/, '');
   if (baseRestUrl.endsWith('/rest/v1/interessados')) {
     baseRestUrl = baseRestUrl.replace(/\/rest\/v1\/interessados$/, '/rest/v1');
   } else if (baseRestUrl.endsWith('/rest/v1/lgpd_metadados')) {
@@ -684,12 +778,12 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     status: 'em_analise',
     status_triagem: 'pendente',
     // O banco resolve ong_id a partir do slug (trigger public.sync_ong_slug)
-    ong_slug: config.ONG_SLUG
+    ong_slug: destino.slug
   };
 
   const headers = {
-    'apikey': config.SUPABASE_ANON_KEY,
-    'Authorization': 'Bearer ' + config.SUPABASE_ANON_KEY,
+    'apikey': destino.anonKey,
+    'Authorization': 'Bearer ' + destino.anonKey,
     'Prefer': 'return=minimal'
   };
 
@@ -750,7 +844,7 @@ function getOrCreateScoresSpreadsheet() {
     ss = SpreadsheetApp.create('Pet Score - Resultados');
     props.setProperty('SCORES_SHEET_ID', ss.getId());
     ss.getActiveSheet().appendRow(
-      ['Data/Hora', 'Nome', 'Email', 'Score', 'Risco', 'Resumo', 'Pontos Positivos', 'Pontos Negativos']
+      ['Data/Hora', 'Nome', 'Email', 'Score', 'Risco', 'Resumo', 'Pontos Positivos', 'Pontos Negativos', 'ONG']
     );
   }
   return ss;
@@ -760,6 +854,12 @@ function salvarResultadoSheet(namedValues, resultado) {
   try {
     const sheet = getOrCreateScoresSpreadsheet().getSheets()[0];
     const analise = resultado.analise_ia_detalhada || {};
+    let ongSlug = '';
+    try {
+      ongSlug = obterDestinoOng(namedValues).slug;
+    } catch (ongErr) {
+      ongSlug = 'desconhecida';
+    }
     sheet.appendRow([
       new Date(),
       (namedValues['Nome Completo'] || [''])[0],
@@ -768,7 +868,8 @@ function salvarResultadoSheet(namedValues, resultado) {
       resultado.nivel_risco_ia,
       analise.resumo || '',
       (analise.pontos_positivos || []).join(' | '),
-      (analise.pontos_negativos || []).join(' | ')
+      (analise.pontos_negativos || []).join(' | '),
+      ongSlug
     ]);
   } catch (e) {
     Logger.log('Aviso: Não foi possível salvar na planilha Sheets: ' + e.toString());
@@ -817,6 +918,41 @@ function excluirArquivosDrive(fileIds) {
     }
   });
   return removidos;
+}
+
+// ===== LINK PÚBLICO POR ONG: <URL do Web App>/exec?ong=bola-de-pelo =====
+/**
+ * O Google Forms não repassa parâmetros da URL para o gatilho onSubmit.
+ * Por isso o link divulgado é o do Web App: ele valida `?ong=` e redireciona
+ * para o formulário com a pergunta "ONG de destino" já preenchida.
+ * Requer a propriedade FORM_ENTRY_ONG (ex.: entry.123456789), obtida em
+ * Formulário > ⋮ > "Gerar link pré-preenchido".
+ */
+function doGet(e) {
+  const props = PropertiesService.getScriptProperties();
+  const ongs = obterOngsSupabase();
+  const pedido = e && e.parameter ? e.parameter.ong : '';
+  const slug =
+    normalizarSlugOng(pedido, ongs) ||
+    normalizarSlugOng(obterConfiguracoes().ONG_SLUG, ongs) ||
+    ONG_PADRAO;
+
+  let destino = FormApp.openById(FORM_ID).getPublishedUrl();
+  const entryOng = String(props.getProperty('FORM_ENTRY_ONG') || '').trim();
+  if (/^entry\.\d+$/.test(entryOng)) {
+    destino +=
+      (destino.indexOf('?') === -1 ? '?' : '&') +
+      'usp=pp_url&' + entryOng + '=' + encodeURIComponent(slug);
+  } else {
+    Logger.log('Aviso: FORM_ENTRY_ONG não configurada; o formulário abrirá sem a ONG pré-preenchida.');
+  }
+
+  const hrefSeguro = destino.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  return HtmlService.createHtmlOutput(
+    '<script>window.top.location.href = ' + JSON.stringify(destino) + ';</script>' +
+      '<p style="font-family:sans-serif">Abrindo o formulário de adoção... ' +
+      '<a href="' + hrefSeguro + '" target="_top">Clique aqui se não abrir.</a></p>'
+  ).setTitle('Formulário de adoção');
 }
 
 function doPost(e) {
