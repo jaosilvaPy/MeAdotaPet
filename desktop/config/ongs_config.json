@@ -1,0 +1,22 @@
+{
+  "_comentario": "Uma entrada por ONG (um projeto Supabase por ONG). Valores no formato ${VARIAVEL} são lidos do .env. Use apenas a chave publica (anon / sb_publishable_); NUNCA coloque service_role ou sb_secret_ aqui. Veja docs/ARQUITETURA_MULTI_BANCO.md.",
+  "ong_padrao": "abrace",
+  "ongs": [
+    {
+      "slug": "abrace",
+      "nome": "ABRACE",
+      "marca": "Abrace",
+      "project_ref": "vvjposuzyezgvpaklnyb",
+      "supabase_url": "${SUPABASE_URL}",
+      "supabase_anon_key": "${SUPABASE_ANON_KEY}"
+    },
+    {
+      "slug": "bola-de-pelo",
+      "nome": "Bola de Pelo Fortaleza",
+      "marca": "Bola de Pelo",
+      "project_ref": "wtadzslcgppoyitwqmcz",
+      "supabase_url": "https://wtadzslcgppoyitwqmcz.supabase.co",
+      "supabase_anon_key": "sb_publishable_y11gc8EGPH1DhJqQU02Sjg_BYp6JECM"
+    }
+  ]
+}

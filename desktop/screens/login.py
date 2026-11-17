@@ -3,6 +3,7 @@ import logging
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -24,7 +25,13 @@ from services.funcionarios_service import (
     verificar_bloqueio_brute_force,
     verificar_status_redefinicao,
 )
-from services.supabase_client import MOCK_MODE
+from services.supabase_client import (
+    MOCK_MODE,
+    listar_ongs,
+    marca_ong_ativa,
+    ong_ativa,
+    selecionar_ong,
+)
 
 
 class RedefinirSenhaDialog(QDialog):
@@ -90,11 +97,13 @@ class RedefinirSenhaDialog(QDialog):
 
 
 class LoginPage(QWidget):
-    def __init__(self, on_success, on_start_login=None):
+    def __init__(self, on_success, on_start_login=None, on_ong_changed=None):
         super().__init__()
 
         self.on_success = on_success
         self.on_start_login = on_start_login
+        # Chamado após trocar a ONG (ex.: MainWindow atualiza o título da janela)
+        self.on_ong_changed = on_ong_changed
         self._em_redefinicao = False
         self._em_autenticacao = False
 
@@ -137,10 +146,10 @@ class LoginPage(QWidget):
             alignment=Qt.AlignmentFlag.AlignHCenter,
         )
 
-        brand = QLabel("Abrace")
-        brand.setObjectName("loginBrand")
-        brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        card_layout.addWidget(brand)
+        self.brand = QLabel(marca_ong_ativa("Abrace"))
+        self.brand.setObjectName("loginBrand")
+        self.brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card_layout.addWidget(self.brand)
 
         app_name = QLabel("MEADOTAPET")
         app_name.setObjectName("loginAppName")
@@ -185,6 +194,35 @@ class LoginPage(QWidget):
         notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         card_layout.addWidget(notice)
+
+        # -----------------------------------------------------
+        # ONG (cada ONG tem o próprio banco Supabase)
+        # -----------------------------------------------------
+
+        self.ong_label = QLabel("Selecione a ONG")
+        self.ong_label.setObjectName("loginFieldLabel")
+        card_layout.addWidget(self.ong_label)
+
+        self.ong_select = QComboBox()
+        self.ong_select.setObjectName("loginOngSelect")
+        self.ong_select.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ong_select.setToolTip(
+            "Cada ONG tem o próprio banco de dados. Os dados exibidos após o "
+            "login serão os da ONG selecionada."
+        )
+        ativa = ong_ativa()
+        for ong in listar_ongs():
+            rotulo = ong["nome"] if ong["disponivel"] else f"{ong['nome']} (indisponível)"
+            self.ong_select.addItem(rotulo, ong["slug"])
+            if ativa and ong["slug"] == ativa["slug"]:
+                self.ong_select.setCurrentIndex(self.ong_select.count() - 1)
+        self.ong_select.currentIndexChanged.connect(self._on_ong_alterada)
+        card_layout.addWidget(self.ong_select)
+
+        # Em modo de teste os dados são fictícios: não há banco para escolher
+        if MOCK_MODE:
+            self.ong_label.hide()
+            self.ong_select.hide()
 
         # -----------------------------------------------------
         # E-mail
@@ -272,6 +310,31 @@ class LoginPage(QWidget):
 
         root.addWidget(card)
 
+    # =========================================================
+    # SELEÇÃO DA ONG / BANCO
+    # =========================================================
+
+    def _aplicar_ong_selecionada(self) -> bool:
+        """Ativa o banco da ONG escolhida no seletor. Retorna False em caso de erro."""
+        if MOCK_MODE:
+            return True
+        slug = self.ong_select.currentData()
+        try:
+            ong = selecionar_ong(slug)
+        except Exception as error:
+            logging.error("Falha ao selecionar o banco da ONG '%s': %s", slug, error)
+            self._show_error(str(error), focus_email=True)
+            return False
+        self.brand.setText(ong["marca"])
+        if callable(self.on_ong_changed):
+            self.on_ong_changed()
+        return True
+
+    def _on_ong_alterada(self, _index):
+        self.error.hide()
+        self.error.clear()
+        self._aplicar_ong_selecionada()
+
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.focusWidget() is self.reset_button:
@@ -316,6 +379,10 @@ class LoginPage(QWidget):
 
         if not email:
             self._show_error("Informe seu e-mail para redefinir a senha.")
+            return
+
+        # A redefinição consulta o banco da ONG selecionada
+        if not self._aplicar_ong_selecionada():
             return
 
         try:
@@ -365,6 +432,10 @@ class LoginPage(QWidget):
 
         if not email:
             self._show_error("Informe seu e-mail.", focus_email=True)
+            return
+
+        # Garante que autenticação e carga de dados usem o banco da ONG escolhida
+        if not self._aplicar_ong_selecionada():
             return
 
         try:

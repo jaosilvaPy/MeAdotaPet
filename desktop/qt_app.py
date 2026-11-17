@@ -39,7 +39,7 @@ from services.funcionarios_service import (
     solicitar_redefinicao_senha,
 )
 from services.interessados_service import listar_interessados
-from services.supabase_client import MOCK_MODE, supabase
+from services.supabase_client import MOCK_MODE, marca_ong_ativa, supabase
 
 # Paleta orgânica e acolhedora: Verde Sálvia Profundo, Terracota Suave e Areia/Linho
 COLORS = {
@@ -175,7 +175,7 @@ class Sidebar(QFrame):
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo.setPixmap(load_logo_pixmap(QSize(42, 42)))
 
-        logo_title = QLabel("Abrace")
+        logo_title = QLabel(marca_ong_ativa("Abrace"))
         logo_title.setObjectName("sidebarLogo")
         logo_title_font = QFont("Segoe UI", 19, QFont.Weight.Bold)
         logo_title.setFont(logo_title_font)
@@ -589,7 +589,7 @@ class GlobalHeader(QFrame):
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
 
-        title = QLabel("Abrace Gestão")
+        title = QLabel(f"{marca_ong_ativa('Abrace')} Gestão")
         title.setObjectName("globalHeaderTitle")
         title.setFont(QFont("Segoe UI", 14, QFont.Weight.DemiBold))
 
@@ -1152,7 +1152,7 @@ class MainWindow(QMainWindow):
         self.pages = {}
         self.panel_widget = None
 
-        self.setWindowTitle("MeAdotaPet — Painel da ONG Abrace")
+        self._atualizar_titulo_janela()
         self.resize(1380, 820)
         self.setMinimumSize(1120, 720)
 
@@ -1163,6 +1163,7 @@ class MainWindow(QMainWindow):
         self.login_page = LoginPage(
             self._login_success,
             on_start_login=self._iniciar_fluxo_login,
+            on_ong_changed=self._atualizar_titulo_janela,
         )
         self.loading_page = LoadingPage()
 
@@ -1170,6 +1171,10 @@ class MainWindow(QMainWindow):
         self.root_stack.addWidget(self.loading_page)
 
         self._show_login()
+
+    def _atualizar_titulo_janela(self):
+        """Mostra no título a ONG cujo banco está ativo."""
+        self.setWindowTitle(f"MeAdotaPet — Painel da ONG {marca_ong_ativa('Abrace')}")
 
     def _stop_loader_thread(self):
         """Interrompe com segurança a thread de carregamento caso esteja ativa."""
@@ -1214,6 +1219,7 @@ class MainWindow(QMainWindow):
         self.login_page = LoginPage(
             self._login_success,
             on_start_login=self._iniciar_fluxo_login,
+            on_ong_changed=self._atualizar_titulo_janela,
         )
         self.root_stack.insertWidget(0, self.login_page)
         self.root_stack.setCurrentWidget(self.login_page)

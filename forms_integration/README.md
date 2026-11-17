@@ -45,9 +45,10 @@ Para segurança e boas práticas (evitando deixar chaves hardcoded no código):
 3. Adicione as propriedades abaixo:
    * `GEMINI_API_KEY`: Sua chave de API principal do Google Gemini (obtida no Google AI Studio, iniciada por `AIzaSy...`).
    * `GEMINI_API_KEYS` *(Opcional - Recomendado para alto volume)*: Lista de chaves Gemini separadas por vírgula (ex.: `AIzaSyChave1, AIzaSyChave2`) para balanceamento de carga Round-Robin automático, multiplicando o limite de 15 RPM do plano gratuito.
-   * `SUPABASE_URL`: A URL base do projeto no Supabase (ex.: `https://SEU_PROJETO.supabase.co`).
-   * `SUPABASE_ANON_KEY`: A chave pública anônima (`anon key`) do Supabase.
-   * `ONG_SLUG`: O slug da ONG dona deste formulário, conforme a tabela `public.ongs` (ex.: `abrace`). Se omitido, usa `abrace`. Veja [docs/MULTI_TENANT_ONGS.md](../docs/MULTI_TENANT_ONGS.md).
+   * `SUPABASE_URL`: A URL base do projeto Supabase **da ABRACE** (ex.: `https://SEU_PROJETO.supabase.co`).
+   * `SUPABASE_ANON_KEY`: A chave pública anônima (`anon key`) do Supabase **da ABRACE**.
+   * `ONG_SLUG`: A ONG padrão, usada quando a submissão não informa destino (ex.: `abrace`). Se omitido, usa `abrace`. Veja [docs/MULTI_TENANT_ONGS.md](../docs/MULTI_TENANT_ONGS.md).
+   * `FORM_ENTRY_ONG`, `PERGUNTA_ONG` e `ONGS_SUPABASE` *(roteamento por ONG)*: veja a seção [Multi-Database](#multi-database-roteamento-por-ong) abaixo.
 4. Salve as propriedades.
 
 ### 3. Instalar o Gatilho (Trigger)
@@ -69,3 +70,27 @@ Quando o formulário contém upload de arquivos, o Google Forms cria automaticam
 * **Cota Gemini Free Tier:** 1.500 requisições/dia (RPD) e 15 requisições/minuto (RPM) por chave. Capacidade de processamento de até **45.000 cadastros/mês** por chave com custo zero.
 * **Apps Script Free Tier:** 90 minutos de execução de gatilhos por dia (~2.160 envios/dia).
 * **Supabase Free Tier:** 500 MB de armazenamento (~100.000 cadastros completos armazenados na tabela `interessados`).
+
+## Multi-Database: roteamento por ONG
+
+Cada ONG tem o próprio projeto Supabase (veja [docs/ARQUITETURA_MULTI_BANCO.md](../docs/ARQUITETURA_MULTI_BANCO.md)). O script escolhe o banco **por submissão**:
+
+| Link divulgado | Banco de destino |
+|---|---|
+| `<URL do Web App>/exec?ong=abrace` ou sem `?ong=` | ABRACE (`SUPABASE_URL` / `SUPABASE_ANON_KEY`) |
+| `<URL do Web App>/exec?ong=bola-de-pelo` | Bola de Pelo Fortaleza (`wtadzslcgppoyitwqmcz`) |
+
+O Google Forms não repassa parâmetros da URL para o gatilho de envio. Por isso, o link do Web App redireciona para o formulário com a pergunta **"ONG de destino"** já preenchida, e o gatilho lê essa resposta.
+
+### Configuração (uma vez)
+1. **Pergunta no formulário:** crie uma pergunta de **resposta curta** chamada exatamente `ONG de destino`. O título pode ser outro se você definir a propriedade `PERGUNTA_ONG`. Deixe-a no fim do formulário, com uma descrição como "preenchido automaticamente, não altere". Ela aceita o slug (`bola-de-pelo`) ou o nome (`Bola de Pelo Fortaleza`). Um valor desconhecido cai na ONG padrão.
+2. **ID da pergunta:** no formulário, abra **⋮ → Gerar link pré-preenchido**, preencha a pergunta com `abrace` e copie o link. O trecho `entry.NNNNNNNNN=abrace` contém o ID. Salve `entry.NNNNNNNNN` na propriedade `FORM_ENTRY_ONG`.
+3. **Web App:** em **Implantar → Gerenciar implantações**, edite a implantação do Web App, que já é usada para a exclusão de arquivos do Drive, e publique uma **nova versão** para ativar o `doGet`. Use **Executar como: eu** e **Quem pode acessar: qualquer pessoa**.
+4. **Bancos das ONGs:** a Bola de Pelo Fortaleza já vem configurada no código (`ONGS_SUPABASE_PADRAO`, só com a chave pública). Para outras ONGs, ou para sobrescrever valores, use a propriedade `ONGS_SUPABASE` em JSON:
+   ```json
+   {"nova-ong": {"nome": "Nova ONG", "url": "https://<ref>.supabase.co", "anonKey": "sb_publishable_..."}}
+   ```
+   Nunca use a `service_role` ou uma chave `sb_secret_`. O script recusa chaves secretas.
+5. **Teste:** abra `<URL do Web App>/exec?ong=bola-de-pelo`, confira que a pergunta veio preenchida e envie. No **Registro de execução** deve aparecer `Destino da submissão: Bola de Pelo Fortaleza (bola-de-pelo)`.
+
+> **LGPD:** com um formulário compartilhado, as respostas e a planilha de backup de todas as ONGs ficam na mesma conta Google. Para isolamento total, publique um formulário e um Apps Script por ONG, com o mesmo código e `ONG_SLUG=<slug-da-ong>`, sem precisar da pergunta "ONG de destino".

@@ -7,7 +7,12 @@ a = Analysis(
     [str(base_dir / "app.py")],
     pathex=[str(base_dir)],
     binaries=[],
-    datas=[(str(base_dir / "abrace-ong.png"), ".")],
+    datas=[
+        (str(base_dir / "abrace-ong.png"), "."),
+        # Mapa ONG -> banco Supabase (multi-database). Um config/ongs_config.json
+        # ao lado do .exe tem prioridade sobre esta cópia empacotada.
+        (str(base_dir / "config" / "ongs_config.json"), "config"),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
