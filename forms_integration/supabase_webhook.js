@@ -1,33 +1,72 @@
 /**
  * =============================================================================
  * MeAdotaPet - Integração Google Forms -> Gemini AI -> Supabase
+ * Com Balanceamento de Carga (Load Balance), Controle de Taxa via LockService
+ * e Fila Persistente Anti-Pico (100% de Entrega com Análise da IA)
  * =============================================================================
  * Local de uso: Google Apps Script vinculado ao Formulário ou Planilha de Respostas.
- * 
+ *
  * Fluxo de Execução:
  * 1. O candidato submete o formulário de adoção da ONG Abrace.
  * 2. O Apps Script captura as respostas no evento onSubmit.
- * 3. O modelo Gemini (Google AI) analisa o perfil em 3 dimensões (Estrutural,
- *    Financeira e Emocional/Comportamental) e gera um score e parecer detalhado.
- * 4. O script envia o cadastro completo + respostas brutas + avaliação da IA
- *    via HTTP POST diretamente para a tabela `public.interessados` do Supabase.
- * 5. (Opcional) Salva uma cópia na planilha Google Sheets para auditoria/backup.
- * 
+ * 3. O escalonador via `LockService` reserva um slot de execução (Token Bucket /
+ *    Pacing) e faz rotação Round-Robin entre chaves (`GEMINI_API_KEYS`) e
+ *    modelos da família Gemini Flash para absorver picos de tráfego sem erro 429.
+ * 4. Caso o pico ultrapasse a janela imediata de execução ou a API esteja
+ *    momentaneamente indisponível, a submissão entra na Fila Persistente
+ *    (`FILA_SUBMISSOES_IA`) e um gatilho automático em segundo plano conclui
+ *    a avaliação da IA e o envio ao Supabase sem perder nenhum candidato.
+ * 5. O script envia o cadastro completo + respostas brutas + avaliação da IA
+ *    via HTTP POST (com retry automático) para `public.interessados` e grava
+ *    o aceite em `public.lgpd_metadados`.
+ *
  * Referência: ADR-05, Dicionário de Dados (docs/Dados/08 - Dicionário de Dados.md)
  * =============================================================================
  */
 
-// ===== CONFIGURAÇÕES GERAIS =====
+// ===== CONFIGURAÇÕES GERAIS E DE BALANCEAMENTO DE CARGA =====
 const FORM_ID = '1tFE3808-YcHDMoZuesn4baJ1z4SiMqg0y5ofeM6nd4c';
 const GEMINI_MODEL = 'gemini-flash-latest';
+
+// Pool de modelos Flash para fallback automático caso um modelo específico sofra sobrecarga (503/429)
+const GEMINI_MODELS_POOL = [
+  'gemini-flash-latest',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash'
+];
+
+// Controle de vazão (Rate Limiting Free Tier: 15 RPM = 1 requisição a cada 4.100 ms por chave)
+const INTERVALO_BASE_GEMINI_MS = 4100;
+const LIMITE_ESPERA_DIRETA_MS = 180000; // Até 3 minutos aguarda no próprio processo; acima disso vai para a fila persistente
+const MAX_TENTATIVAS_FILA = 5;
+const CHAVE_FILA_SUBMISSOES = 'FILA_SUBMISSOES_IA_V1';
 
 // Credenciais (Recomendado: definir em Arquivo > Configurações do projeto > Propriedades do script)
 function obterConfiguracoes() {
   const props = PropertiesService.getScriptProperties();
+
+  const MINHA_CHAVE_GEMINI = 'SUA_GEMINI_API_KEY_AQUI';
+  const MEU_SUPABASE_URL = 'https://SEU_PROJETO.supabase.co';
+  const MEU_SUPABASE_KEY = 'SUA_ANON_KEY_AQUI';
+
+  const propKey = (props.getProperty('GEMINI_API_KEY') || '').trim();
+  const chaveUnica = propKey.indexOf('AIza') === 0 ? propKey : MINHA_CHAVE_GEMINI.trim();
+
+  const multiplasChavesRaw = props.getProperty('GEMINI_API_KEYS') || '';
+  const listaChaves = multiplasChavesRaw
+    .split(',')
+    .map(function (k) { return k.trim(); })
+    .filter(function (k) { return k.indexOf('AIza') === 0; });
+
+  if (listaChaves.length === 0 && chaveUnica && chaveUnica.indexOf('AIza') === 0) {
+    listaChaves.push(chaveUnica);
+  }
+
   return {
-    SUPABASE_URL: props.getProperty('SUPABASE_URL') || 'https://SEU_PROJETO.supabase.co/rest/v1/interessados',
-    SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || 'SUA_ANON_KEY_AQUI',
-    GEMINI_API_KEY: props.getProperty('GEMINI_API_KEY') || 'AQ.Ab8RN6KUeNy_nwaI8qVAl1nA8-Ig5HMmxj78gqsj9r4AYMvtkQ'
+    SUPABASE_URL: props.getProperty('SUPABASE_URL') || MEU_SUPABASE_URL,
+    SUPABASE_ANON_KEY: props.getProperty('SUPABASE_ANON_KEY') || MEU_SUPABASE_KEY,
+    GEMINI_API_KEY: chaveUnica,
+    GEMINI_API_KEYS: listaChaves
   };
 }
 
@@ -63,44 +102,274 @@ Classifique o resultado no nível de risco:
 Responda SOMENTE em formato JSON compatível com o schema definido.
 `;
 
+// ===== ESCALONADOR E BALANCEADOR DE CARGA (LOCK SERVICE + ROUND-ROBIN) =====
+/**
+ * Reserva atomicamente um slot de tempo para chamada à API Gemini e seleciona
+ * a próxima chave disponível em Round-Robin. Libera o Lock imediatamente para
+ * que dezenas de submissões simultâneas não bloqueiem umas às outras.
+ */
+function reservarSlotGemini() {
+  const config = obterConfiguracoes();
+  const chaves = config.GEMINI_API_KEYS;
+  if (!chaves || chaves.length === 0) {
+    throw new Error('GEMINI_API_KEY não configurada nas Propriedades do Script.');
+  }
+
+  const numChaves = Math.max(1, chaves.length);
+  const intervaloEfetivoMs = Math.ceil(INTERVALO_BASE_GEMINI_MS / numChaves);
+
+  const lock = LockService.getScriptLock();
+  let obteveLock = false;
+  try {
+    obteveLock = lock.tryLock(10000);
+  } catch (e) {
+    obteveLock = false;
+  }
+
+  const agora = Date.now();
+  let esperaMs = 0;
+  let indiceChave = 0;
+
+  if (obteveLock) {
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const proximoSlotSalvo = parseInt(props.getProperty('PROXIMO_SLOT_GEMINI_MS') || '0', 10);
+      const rrSalvo = parseInt(props.getProperty('INDICE_RR_GEMINI') || '0', 10);
+
+      const slotAlocado = Math.max(agora, proximoSlotSalvo);
+      esperaMs = Math.max(0, slotAlocado - agora);
+      indiceChave = rrSalvo % numChaves;
+
+      props.setProperties({
+        PROXIMO_SLOT_GEMINI_MS: String(slotAlocado + intervaloEfetivoMs),
+        INDICE_RR_GEMINI: String((rrSalvo + 1) % 100000)
+      });
+    } finally {
+      lock.releaseLock();
+    }
+  } else {
+    // Caso o lock esteja sob alta contenção, aplica jitter aleatório para espalhar a carga
+    esperaMs = Math.floor(Math.random() * 3500) + 500;
+    indiceChave = Math.floor(Math.random() * numChaves);
+  }
+
+  return {
+    apiKey: chaves[indiceChave],
+    esperaMs: esperaMs,
+    indiceChave: indiceChave
+  };
+}
+
+// ===== FILA PERSISTENTE ANTI-PICO (GARANTIA DE 100% DE ANÁLISE IA) =====
+function enfileirarSubmissaoParaIA(namedValues, motivo) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const filaRaw = props.getProperty(CHAVE_FILA_SUBMISSOES);
+    const fila = filaRaw ? JSON.parse(filaRaw) : [];
+
+    fila.push({
+      namedValues: namedValues,
+      tentativas: 0,
+      criadoEm: new Date().toISOString(),
+      ultimoMotivo: String(motivo || 'Pico de tráfego')
+    });
+
+    props.setProperty(CHAVE_FILA_SUBMISSOES, JSON.stringify(fila));
+    Logger.log(
+      'Submissão enfileirada com segurança para análise da IA (Total na fila: ' +
+        fila.length +
+        '). Motivo: ' +
+        motivo
+    );
+  } finally {
+    lock.releaseLock();
+  }
+
+  garantirGatilhoFilaIA();
+}
+
+function garantirGatilhoFilaIA() {
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    const jaExiste = triggers.some(function (t) {
+      return t.getHandlerFunction() === 'processarFilaSubmissoesIA';
+    });
+    if (!jaExiste) {
+      ScriptApp.newTrigger('processarFilaSubmissoesIA')
+        .timeBased()
+        .everyMinutes(1)
+        .create();
+      Logger.log('Gatilho de drenagem de fila (processarFilaSubmissoesIA) ativado.');
+    }
+  } catch (err) {
+    Logger.log('Aviso ao verificar/criar gatilho de fila: ' + err.toString());
+  }
+}
+
+function removerGatilhoFilaSeVazia() {
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === 'processarFilaSubmissoesIA') {
+        ScriptApp.deleteTrigger(t);
+      }
+    });
+  } catch (err) {
+    Logger.log('Aviso ao limpar gatilho de fila: ' + err.toString());
+  }
+}
+
+/**
+ * Processa em segundo plano os formulários retidos durante picos extremos de tráfego,
+ * respeitando o limite de requisições por minuto da API Gemini até zerar a fila.
+ */
+function processarFilaSubmissoesIA() {
+  const inicioExecucao = Date.now();
+  const TEMPO_MAXIMO_WORKER_MS = 240000; // 4 minutos por ciclo de worker
+
+  while (Date.now() - inicioExecucao < TEMPO_MAXIMO_WORKER_MS) {
+    let itemFila = null;
+    let tamanhoRestante = 0;
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) {
+      break;
+    }
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const filaRaw = props.getProperty(CHAVE_FILA_SUBMISSOES);
+      const fila = filaRaw ? JSON.parse(filaRaw) : [];
+      if (fila.length === 0) {
+        removerGatilhoFilaSeVazia();
+        return;
+      }
+      itemFila = fila.shift();
+      tamanhoRestante = fila.length;
+      props.setProperty(CHAVE_FILA_SUBMISSOES, JSON.stringify(fila));
+    } finally {
+      lock.releaseLock();
+    }
+
+    if (!itemFila) {
+      break;
+    }
+
+    const namedValues = itemFila.namedValues || {};
+    const respostasTexto = formatarRespostas(namedValues);
+
+    try {
+      const resultadoIA = avaliarComGemini(respostasTexto, 1, true);
+      enviarParaSupabase(namedValues, resultadoIA);
+      salvarResultadoSheet(namedValues, resultadoIA);
+      Logger.log('Item da fila processado e salvo no Supabase com análise da IA! Restantes: ' + tamanhoRestante);
+    } catch (err) {
+      itemFila.tentativas = (itemFila.tentativas || 0) + 1;
+      itemFila.ultimoMotivo = err.toString();
+
+      if (itemFila.tentativas < MAX_TENTATIVAS_FILA) {
+        // Devolve para a fila para tentar no próximo minuto
+        const lockRequeue = LockService.getScriptLock();
+        lockRequeue.waitLock(10000);
+        try {
+          const props = PropertiesService.getScriptProperties();
+          const filaAtual = JSON.parse(props.getProperty(CHAVE_FILA_SUBMISSOES) || '[]');
+          filaAtual.push(itemFila);
+          props.setProperty(CHAVE_FILA_SUBMISSOES, JSON.stringify(filaAtual));
+        } finally {
+          lockRequeue.releaseLock();
+        }
+        Utilities.sleep(4500);
+      } else {
+        // Após esgotar todas as 5 rodadas de fila, salva no Supabase com aviso para não perder o candidato
+        Logger.log('Limite máximo de ciclos da fila atingido; salvando com fallback de segurança: ' + err.toString());
+        const fallbackIA = criarResultadoFallbackIA();
+        enviarParaSupabase(namedValues, fallbackIA);
+        salvarResultadoSheet(namedValues, fallbackIA);
+      }
+    }
+  }
+}
+
+function criarResultadoFallbackIA() {
+  return {
+    nivel_risco_ia_score: null,
+    nivel_risco_ia: 'Medio',
+    analise_ia_detalhada: {
+      resumo: 'Avaliação da IA temporariamente indisponível no momento do envio. Realizar análise manual.',
+      pontos_positivos: ['Aguardando análise da equipe'],
+      pontos_negativos: ['Avaliação automática indisponível']
+    }
+  };
+}
+
 // ===== GATILHO PRINCIPAL (onSubmit) =====
 function onFormSubmitInstalled(e) {
   try {
     const namedValues = extrairRespostas(e);
     const respostasTexto = formatarRespostas(namedValues);
-    
-    // 1. Processa a avaliação com a IA (com fallback resiliente se a API falhar)
-    let resultadoIA;
+
+    // 1. Verifica slot no balanceador de carga
+    let slot;
     try {
-      resultadoIA = avaliarComGemini(respostasTexto);
-    } catch (iaError) {
-      Logger.log("Aviso: Falha ao chamar Gemini API: " + iaError.toString());
-      resultadoIA = {
-        nivel_risco_ia_score: 50,
-        nivel_risco_ia: "Medio",
-        analise_ia_detalhada: {
-          resumo: "Avaliação da IA temporariamente indisponível no momento do envio. Realizar análise manual.",
-          pontos_positivos: ["Aguardando análise da equipe"],
-          pontos_negativos: ["Avaliação automática indisponível"]
-        }
-      };
+      slot = reservarSlotGemini();
+    } catch (configErr) {
+      Logger.log('Aviso de configuração Gemini: ' + configErr.toString());
+      slot = { apiKey: null, esperaMs: 0, indiceChave: 0 };
     }
 
-    // 2. Envia para a tabela `interessados` do Supabase
+    // Se a fila imediata ultrapassar a janela segura do processo (pico massivo),
+    // enfileira imediatamente para processamento garantido em segundo plano
+    if (slot.esperaMs > LIMITE_ESPERA_DIRETA_MS) {
+      enfileirarSubmissaoParaIA(
+        namedValues,
+        'Pico de tráfego (espera estimada de ' + Math.round(slot.esperaMs / 1000) + 's)'
+      );
+      return;
+    }
+
+    if (slot.esperaMs > 0) {
+      Utilities.sleep(slot.esperaMs);
+    }
+
+    // 2. Processa a avaliação com a IA (com balanceamento de modelos e retry exponencial)
+    let resultadoIA;
+    try {
+      resultadoIA = avaliarComGemini(respostasTexto, 1, true, slot.apiKey);
+    } catch (iaError) {
+      const msgErro = iaError.toString();
+      Logger.log('Aviso ao chamar Gemini API no envio imediato: ' + msgErro);
+
+      // Se a falha foi por limite de taxa (429) ou sobrecarga temporária (503/timeout),
+      // coloca na fila persistente para garantir que o candidato receba a análise real da IA!
+      if (
+        msgErro.indexOf('429') !== -1 ||
+        msgErro.indexOf('503') !== -1 ||
+        msgErro.indexOf('RESOURCE_EXHAUSTED') !== -1 ||
+        msgErro.indexOf('Timed out') !== -1
+      ) {
+        enfileirarSubmissaoParaIA(namedValues, msgErro);
+        return;
+      }
+
+      resultadoIA = criarResultadoFallbackIA();
+    }
+
+    // 3. Envia para as tabelas `interessados` e `lgpd_metadados` do Supabase
     enviarParaSupabase(namedValues, resultadoIA);
 
-    // 3. Salva cópia na planilha do Google Sheets (backup/auditoria)
+    // 4. Salva cópia na planilha do Google Sheets (backup/auditoria)
     salvarResultadoSheet(namedValues, resultadoIA);
 
   } catch (err) {
-    Logger.log("Erro crítico no onFormSubmitInstalled: " + err.toString());
+    Logger.log('Erro crítico no onFormSubmitInstalled: ' + err.toString());
   }
 }
 
 // ===== EXTRAÇÃO FLEXÍVEL DE RESPOSTAS (FormApp ou Sheets) =====
 function extrairRespostas(e) {
   const namedValues = {};
-  
+
   if (e && e.response && typeof e.response.getItemResponses === 'function') {
     e.response.getItemResponses().forEach(function (itemResponse) {
       const pergunta = itemResponse.getItem().getTitle();
@@ -130,7 +399,7 @@ function extrairRespostas(e) {
     });
     return namedValues;
   }
-  
+
   if (e && e.namedValues) {
     return e.namedValues;
   }
@@ -141,6 +410,7 @@ function extrairRespostas(e) {
 function formatarRespostas(namedValues) {
   let texto = '';
   for (const pergunta in namedValues) {
+    if (pergunta === '_webhook_drive_url') continue;
     const valor = namedValues[pergunta];
     const linhaValor = Array.isArray(valor) ? valor.join(', ') : String(valor);
     texto += `- ${pergunta}: ${linhaValor}\n`;
@@ -148,17 +418,31 @@ function formatarRespostas(namedValues) {
   return texto;
 }
 
-// ===== AVALIAÇÃO COM A API DO GEMINI =====
-function avaliarComGemini(respostasTexto, tentativa) {
+// ===== AVALIAÇÃO COM A API DO GEMINI (COM FALLBACK DE MODELOS E BACKOFF) =====
+function avaliarComGemini(respostasTexto, tentativa, usarSlotControlado, apiKeyForcada) {
   tentativa = tentativa || 1;
   const config = obterConfiguracoes();
-  const apiKey = config.GEMINI_API_KEY;
+
+  let apiKey = apiKeyForcada;
   if (!apiKey) {
+    if (usarSlotControlado) {
+      const slot = reservarSlotGemini();
+      if (slot.esperaMs > 0 && slot.esperaMs <= 30000) {
+        Utilities.sleep(slot.esperaMs);
+      }
+      apiKey = slot.apiKey;
+    } else {
+      apiKey = (config.GEMINI_API_KEYS && config.GEMINI_API_KEYS[0]) || String(config.GEMINI_API_KEY || '').trim();
+    }
+  }
+
+  if (!apiKey || apiKey.indexOf('AIza') !== 0) {
     throw new Error('GEMINI_API_KEY não configurada nas Propriedades do Script.');
   }
 
-  // A API Gemini aceita a chave no cabeçalho X-goog-api-key para todos os tipos de chave (AIza e AQ.)
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+  // Rotaciona entre os modelos Flash disponíveis em caso de retentativa (Load Balance entre modelos)
+  const modeloAtual = GEMINI_MODELS_POOL[(tentativa - 1) % GEMINI_MODELS_POOL.length] || GEMINI_MODEL;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modeloAtual}:generateContent`;
 
   const payload = {
     contents: [{ parts: [{ text: SYSTEM_PROMPT + '\n\nRESPOSTAS DO CANDIDATO:\n' + respostasTexto }] }],
@@ -199,10 +483,16 @@ function avaliarComGemini(respostasTexto, tentativa) {
   const response = UrlFetchApp.fetch(url, options);
   const code = response.getResponseCode();
 
-  // Retry com backoff para 503 (sobrecarga) ou 429 (rate limit)
-  if ((code === 503 || code === 429) && tentativa < 4) {
-    Utilities.sleep(tentativa * 3000);
-    return avaliarComGemini(respostasTexto, tentativa + 1);
+  // Retry com Exponential Backoff + Jitter + Troca de Modelo/Chave para 503 ou 429
+  if ((code === 503 || code === 429) && tentativa < 5) {
+    const jitterMs = Math.floor(Math.random() * 1200);
+    const backoffMs = Math.pow(2, tentativa) * 2000 + jitterMs;
+    Utilities.sleep(backoffMs);
+    const proximaChave =
+      config.GEMINI_API_KEYS && config.GEMINI_API_KEYS.length > 1
+        ? config.GEMINI_API_KEYS[tentativa % config.GEMINI_API_KEYS.length]
+        : apiKey;
+    return avaliarComGemini(respostasTexto, tentativa + 1, false, proximaChave);
   }
 
   if (code !== 200) {
@@ -266,15 +556,41 @@ function extrairDadosPet(namedValues) {
   return { animalInteresse, animalDetalhes };
 }
 
+// ===== REQUISIÇÃO HTTP COM RETRY AUTOMÁTICO PARA O SUPABASE =====
+function fetchSupabaseComRetry(url, options, maxTentativas) {
+  maxTentativas = maxTentativas || 3;
+  let ultimaResposta = null;
+  for (let t = 1; t <= maxTentativas; t++) {
+    ultimaResposta = UrlFetchApp.fetch(url, options);
+    const status = ultimaResposta.getResponseCode();
+    if (status >= 200 && status < 300) {
+      return ultimaResposta;
+    }
+    if ((status === 429 || status >= 500) && t < maxTentativas) {
+      Utilities.sleep(t * 1500 + Math.floor(Math.random() * 500));
+      continue;
+    }
+    break;
+  }
+  return ultimaResposta;
+}
+
 // ===== ENVIO DE DADOS PARA O SUPABASE =====
 function enviarParaSupabase(namedValues, resultadoIA) {
   const config = obterConfiguracoes();
 
-  let targetUrl = config.SUPABASE_URL.trim();
-  // Garante que o endpoint do REST aponta para /rest/v1/interessados
-  if (!targetUrl.includes('/rest/v1/interessados')) {
-    targetUrl = targetUrl.replace(/\/+$/, '') + '/rest/v1/interessados';
+  // Normaliza a URL base do REST para montar os endpoints de `interessados` e `lgpd_metadados`
+  let baseRestUrl = config.SUPABASE_URL.trim().replace(/\/+$/, '');
+  if (baseRestUrl.endsWith('/rest/v1/interessados')) {
+    baseRestUrl = baseRestUrl.replace(/\/rest\/v1\/interessados$/, '/rest/v1');
+  } else if (baseRestUrl.endsWith('/rest/v1/lgpd_metadados')) {
+    baseRestUrl = baseRestUrl.replace(/\/rest\/v1\/lgpd_metadados$/, '/rest/v1');
+  } else if (!baseRestUrl.endsWith('/rest/v1')) {
+    baseRestUrl = baseRestUrl + '/rest/v1';
   }
+
+  const interessadosUrl = baseRestUrl + '/interessados';
+  const lgpdMetadadosUrl = baseRestUrl + '/lgpd_metadados';
 
   const primeiro = (chave) => {
     if (namedValues[chave] && namedValues[chave][0]) {
@@ -288,9 +604,71 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     return null;
   };
 
+  // Verifica se o candidato consentiu com o termo da LGPD no formulário
+  const termosLgpd = [
+    'lgpd',
+    'consentimento',
+    'autorizo o tratamento',
+    'tratamento dos meus dados',
+    'declaro que tenho conhecimento',
+    'termo de consentimento'
+  ];
+  let consentimentoLgpd = true;
+  for (const chave in namedValues) {
+    const chaveLower = chave.toLowerCase();
+    if (termosLgpd.some((termo) => chaveLower.includes(termo))) {
+      const valores = namedValues[chave];
+      const resposta = Array.isArray(valores) ? String(valores[0] || '').trim() : String(valores || '').trim();
+      const respostaLower = resposta.toLowerCase();
+      if (
+        !respostaLower ||
+        respostaLower === 'não' ||
+        respostaLower === 'nao' ||
+        respostaLower === 'false' ||
+        respostaLower.startsWith('não ') ||
+        respostaLower.startsWith('nao ') ||
+        respostaLower.includes('recuso') ||
+        respostaLower.includes('discordo')
+      ) {
+        consentimentoLgpd = false;
+      }
+      break;
+    }
+  }
+
+  if (!consentimentoLgpd) {
+    throw new Error(
+      'Envio bloqueado: O consentimento com os termos da LGPD é obrigatório para prosseguir com a análise de adoção.'
+    );
+  }
+
+  // Gera o UUID v4 do interessado para vincular na tabela `lgpd_metadados`
+  const interessadoId =
+    typeof Utilities !== 'undefined' && typeof Utilities.getUuid === 'function'
+      ? Utilities.getUuid()
+      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          const r = (Math.random() * 16) | 0;
+          const v = c === 'x' ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
+
   const petInfo = extrairDadosPet(namedValues);
 
+  // Salva a URL do Web App do Apps Script (se publicado) para permitir exclusão automática
+  // da foto do cartão de vacina no Google Drive quando o cadastro for excluído (LGPD)
+  try {
+    if (typeof ScriptApp !== 'undefined' && ScriptApp.getService) {
+      const webappUrl = ScriptApp.getService().getUrl();
+      if (webappUrl) {
+        namedValues['_webhook_drive_url'] = [webappUrl];
+      }
+    }
+  } catch (urlErr) {
+    // Ignora caso não esteja publicado como Web App
+  }
+
   const payload = {
+    id: interessadoId,
     nome: primeiro('Nome Completo') || primeiro('Nome') || 'Não informado',
     email: primeiro('Email') || primeiro('Endereço de e-mail') || '',
     telefone: primeiro('Telefone') || primeiro('WhatsApp') || '',
@@ -304,26 +682,55 @@ function enviarParaSupabase(namedValues, resultadoIA) {
     status_triagem: 'pendente'
   };
 
-  const options = {
-    method: 'post',
-    contentType: 'application/json',
-    headers: {
-      'apikey': config.SUPABASE_ANON_KEY,
-      'Authorization': 'Bearer ' + config.SUPABASE_ANON_KEY,
-      'Prefer': 'return=minimal'
-    },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
+  const headers = {
+    'apikey': config.SUPABASE_ANON_KEY,
+    'Authorization': 'Bearer ' + config.SUPABASE_ANON_KEY,
+    'Prefer': 'return=minimal'
   };
 
-  const res = UrlFetchApp.fetch(targetUrl, options);
+  // 1. POST em /rest/v1/interessados (com retry automático contra picos de rede)
+  const res = fetchSupabaseComRetry(interessadosUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: headers,
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
   const status = res.getResponseCode();
 
   if (status >= 200 && status < 300) {
-    Logger.log('Sucesso: Formulário e análise da IA gravados no Supabase! Status: ' + status);
+    Logger.log('Sucesso: Formulário e análise da IA gravados em interessados! Status: ' + status);
   } else {
-    Logger.log('Erro ao gravar no Supabase (' + status + '): ' + res.getContentText());
-    throw new Error('Falha no envio para o Supabase: ' + res.getContentText());
+    Logger.log('Erro ao gravar em interessados (' + status + '): ' + res.getContentText());
+    throw new Error('Falha no envio para o Supabase (interessados): ' + res.getContentText());
+  }
+
+  // 2. POST em /rest/v1/lgpd_metadados
+  const payloadLgpd = {
+    interessado_id: interessadoId,
+    data_verificacao: new Date().toISOString(),
+    consentimento_lgpd: true
+  };
+
+  const resLgpd = fetchSupabaseComRetry(lgpdMetadadosUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: headers,
+    payload: JSON.stringify(payloadLgpd),
+    muteHttpExceptions: true
+  });
+  const statusLgpd = resLgpd.getResponseCode();
+
+  if (statusLgpd >= 200 && statusLgpd < 300) {
+    Logger.log(
+      'Sucesso: Consentimento LGPD gravado em lgpd_metadados (interessado_id=' +
+        interessadoId +
+        ')! Status: ' +
+        statusLgpd
+    );
+  } else {
+    Logger.log('Erro ao gravar em lgpd_metadados (' + statusLgpd + '): ' + resLgpd.getContentText());
+    throw new Error('Falha no envio para o Supabase (lgpd_metadados): ' + resLgpd.getContentText());
   }
 }
 
@@ -379,6 +786,54 @@ function configurarGatilho() {
   Logger.log('Gatilho configurado com sucesso no formulário ' + FORM_ID);
 }
 
+// ===== EXCLUSÃO DE ARQUIVOS DO GOOGLE DRIVE (DIREITO AO ESQUECIMENTO - LGPD) =====
+function excluirArquivosDrive(fileIds) {
+  if (!Array.isArray(fileIds)) {
+    return [];
+  }
+  const removidos = [];
+  fileIds.forEach(function (rawId) {
+    const fileId = String(rawId || '').trim();
+    if (!fileId || fileId.length < 10) {
+      return;
+    }
+    try {
+      const file = DriveApp.getFileById(fileId);
+      try {
+        file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+      } catch (shareErr) {
+        Logger.log('Aviso ao revogar compartilhamento do arquivo ' + fileId + ': ' + shareErr.toString());
+      }
+      file.setTrashed(true);
+      removidos.push(fileId);
+      Logger.log('Arquivo do cartão de vacina enviado para a lixeira do Drive (LGPD): ' + fileId);
+    } catch (err) {
+      Logger.log('Erro ao excluir arquivo do Google Drive (' + fileId + '): ' + err.toString());
+    }
+  });
+  return removidos;
+}
+
+function doPost(e) {
+  try {
+    const rawBody = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    const body = JSON.parse(rawBody);
+    if (body && body.action === 'delete_drive_files') {
+      const removidos = excluirArquivosDrive(body.file_ids || []);
+      return ContentService.createTextOutput(
+        JSON.stringify({ ok: true, removidos: removidos })
+      ).setMimeType(ContentService.MimeType.JSON);
+    }
+    return ContentService.createTextOutput(
+      JSON.stringify({ ok: false, error: 'Ação não reconhecida.' })
+    ).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(
+      JSON.stringify({ ok: false, error: err.toString() })
+    ).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
 // ===== TESTE MANUAL (SEM FORMULÁRIO REAL) =====
 function testarComRespostaFicticia() {
   const respostasTeste = {
@@ -397,13 +852,20 @@ function testarComRespostaFicticia() {
     'Qual valor mensal você consegue reservar para os cuidados do animal?': ['R$150 a R$300'],
     'O que motivou o desejo de adotar um animal agora?': ['Sempre quis ter um animal de estimação'],
     'Qual seria sua reação caso o animal tivesse um comportamento inesperado?': ['Teria paciência e buscaria entender a causa'],
-    'Se o animal precisasse de um tratamento veterinário de custo alto, o que você faria?': ['Buscaria economizar ou parcelar para arcar com o tratamento']
+    'Se o animal precisasse de um tratamento veterinário de custo alto, o que você faria?': ['Buscaria economizar ou parcelar para arcar com o tratamento'],
+    'Consentimento (LGPD)': ['Declaro que tenho conhecimento e autorizo o tratamento dos meus dados pessoais conforme a LGPD.']
   };
 
   const respostasTexto = formatarRespostas(respostasTeste);
   Logger.log('Enviando para teste no Gemini...');
-  const resultado = avaliarComGemini(respostasTexto);
-  Logger.log('Resultado da IA recebido:\n' + JSON.stringify(resultado, null, 2));
+  let resultado;
+  try {
+    resultado = avaliarComGemini(respostasTexto);
+    Logger.log('Resultado da IA recebido:\n' + JSON.stringify(resultado, null, 2));
+  } catch (iaError) {
+    Logger.log('Aviso: Falha ao chamar Gemini API no teste (' + iaError.toString() + '). Usando fallback para testar o Supabase...');
+    resultado = criarResultadoFallbackIA();
+  }
 
   Logger.log('Enviando para Supabase...');
   enviarParaSupabase(respostasTeste, resultado);

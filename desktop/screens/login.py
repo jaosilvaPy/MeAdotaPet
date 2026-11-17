@@ -21,6 +21,7 @@ from screens.loading import autenticar_credenciais_usuario
 from services.funcionarios_service import (
     redefinir_senha_autorizada,
     solicitar_redefinicao_senha,
+    verificar_bloqueio_brute_force,
     verificar_status_redefinicao,
 )
 from services.supabase_client import MOCK_MODE
@@ -318,6 +319,7 @@ class LoginPage(QWidget):
             return
 
         try:
+            verificar_bloqueio_brute_force(email)
             status = verificar_status_redefinicao(email)
         except Exception as error:
             self._show_error(str(error))
@@ -363,6 +365,12 @@ class LoginPage(QWidget):
 
         if not email:
             self._show_error("Informe seu e-mail.", focus_email=True)
+            return
+
+        try:
+            verificar_bloqueio_brute_force(email)
+        except Exception as error:
+            self._show_error(str(error))
             return
 
         # Se integrado ao MainWindow com transição imediata para LoadingPage,
@@ -415,6 +423,13 @@ class LoginPage(QWidget):
     def _show_error(self, message, focus_email: bool = False):
         self.error.setText(message)
         self.error.show()
+
+        if "bloqueada por segurança" in str(message).lower():
+            QMessageBox.critical(
+                self,
+                "Conta bloqueada por segurança",
+                str(message),
+            )
 
         if focus_email:
             self.email.setFocus()

@@ -26,17 +26,21 @@ from PySide6.QtWidgets import (
 
 from services.interessados_service import (
     atualizar_status_interessado,
+    deletar_interessado,
     listar_interessados,
     resolver_dados_animal,
 )
 
 class FormulariosPage(QWidget):
+    PAGE_SIZE = 12  # 12 formulários por página
 
     def __init__(self, auto_load: bool = True):
         super().__init__()
 
         self.data = []
         self.selected_status = "todos"
+        self.current_page = 1
+        self.total_pages = 1
 
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(24, 22, 24, 24)
@@ -184,7 +188,7 @@ class FormulariosPage(QWidget):
         )
         self.search.setFixedWidth(330)
 
-        self.search.textChanged.connect(self._filter)
+        self.search.textChanged.connect(self._on_search_changed)
 
         layout.addWidget(self.search)
 
@@ -217,16 +221,16 @@ class FormulariosPage(QWidget):
         )
         self.table.setWordWrap(True)
 
-        self.table.verticalHeader().setDefaultSectionSize(58)
+        self.table.verticalHeader().setDefaultSectionSize(64)
 
         widths = [
-            34,
-            135,
-            230,
-            210,
-            140,
-            130,
-            150,
+            32,
+            115,
+            180,
+            170,
+            125,
+            110,
+            155,
         ]
 
         for column, width in enumerate(widths):
@@ -234,15 +238,59 @@ class FormulariosPage(QWidget):
 
         self.layout.addWidget(self.table, 1)
 
+        footer_bar = QHBoxLayout()
+        footer_bar.setContentsMargins(4, 2, 4, 0)
+        footer_bar.setSpacing(10)
+
         self.pagination = QLabel(
             "Mostrando 0 de 0 formulários"
         )
         self.pagination.setObjectName("pagination")
+        footer_bar.addWidget(self.pagination)
 
-        self.layout.addWidget(
-            self.pagination,
-            alignment=Qt.AlignmentFlag.AlignRight,
+        footer_bar.addStretch()
+
+        btn_style = """
+            QPushButton {
+                background: #FFFFFF;
+                color: #2F5D50;
+                border: 1px solid #D5DDD8;
+                border-radius: 8px;
+                padding: 5px 12px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:hover:enabled {
+                background: #E3EFEA;
+                border-color: #2F5D50;
+            }
+            QPushButton:disabled {
+                background: #F4F2EC;
+                color: #9CA6A0;
+                border-color: #E6E2D8;
+            }
+        """
+
+        self.prev_page_btn = QPushButton("← Anterior")
+        self.prev_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prev_page_btn.setStyleSheet(btn_style)
+        self.prev_page_btn.clicked.connect(self._prev_page)
+
+        self.page_info_label = QLabel("Página 1 de 1")
+        self.page_info_label.setStyleSheet(
+            "color: #4A5750; font-size: 12px; font-weight: 700; padding: 0 4px;"
         )
+
+        self.next_page_btn = QPushButton("Próxima →")
+        self.next_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.next_page_btn.setStyleSheet(btn_style)
+        self.next_page_btn.clicked.connect(self._next_page)
+
+        footer_bar.addWidget(self.prev_page_btn)
+        footer_bar.addWidget(self.page_info_label)
+        footer_bar.addWidget(self.next_page_btn)
+
+        self.layout.addLayout(footer_bar)
 
     def load_data(self, dados_iniciais=None):
         if isinstance(dados_iniciais, list):
@@ -310,9 +358,13 @@ class FormulariosPage(QWidget):
         ).setText(str(aprovados))
 
     def _render_table(self):
-        self.table.setRowCount(len(self.data))
+        self._filter()
 
-        for row, item in enumerate(self.data):
+    def _populate_table_page(self, pagina_itens):
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(pagina_itens))
+
+        for row, item in enumerate(pagina_itens):
 
             checkbox = QCheckBox()
 
@@ -339,7 +391,7 @@ class FormulariosPage(QWidget):
                 f"{pet_nome}\n"
                 f"{pet_detalhe}"
             )
-
+            animal.setWordWrap(True)
             animal.setObjectName("muted")
 
             self.table.setCellWidget(
@@ -371,8 +423,6 @@ class FormulariosPage(QWidget):
                 6,
                 self._actions_cell(item),
             )
-
-        self._filter()
 
     @staticmethod
     def _protocol_cell(item):
@@ -446,10 +496,11 @@ class FormulariosPage(QWidget):
         layout.addWidget(avatar)
 
         details = QVBoxLayout()
+        details.setContentsMargins(0, 0, 0, 0)
         details.setSpacing(1)
 
         person = QLabel(name)
-
+        person.setWordWrap(True)
         person.setStyleSheet(
             "color: #1F2924; font-weight: 700;"
         )
@@ -462,7 +513,7 @@ class FormulariosPage(QWidget):
                 )
             )
         )
-
+        email.setWordWrap(True)
         email.setStyleSheet(
             "color: #6E7B73; font-size: 10px;"
         )
@@ -537,43 +588,116 @@ class FormulariosPage(QWidget):
         cell = QWidget()
 
         layout = QHBoxLayout(cell)
-        layout.setContentsMargins(
-            2,
-            2,
-            2,
-            2,
-        )
-        layout.setSpacing(3)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(4)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         actions = [
             (
                 "👁️",
                 "Visualizar formulário",
-                lambda checked=False, target=item:
-                self._view_form(target),
+                "tableActionView",
+                """
+                QPushButton#tableActionView {
+                    min-width: 28px;
+                    max-width: 30px;
+                    min-height: 28px;
+                    max-height: 30px;
+                    padding: 0px;
+                    border-radius: 7px;
+                    background: #F4F6F5;
+                    color: #2F5D50;
+                    border: 1px solid #D5DDD8;
+                    font-size: 13px;
+                }
+                QPushButton#tableActionView:hover {
+                    background: #E3EFEA;
+                    border-color: #2F5D50;
+                }
+                """,
+                lambda checked=False, target=item: self._view_form(target),
             ),
             (
                 "✅",
                 "Aprovar formulário",
-                lambda checked=False, target=item:
-                self._approve_form(target),
+                "tableActionApprove",
+                """
+                QPushButton#tableActionApprove {
+                    min-width: 28px;
+                    max-width: 30px;
+                    min-height: 28px;
+                    max-height: 30px;
+                    padding: 0px;
+                    border-radius: 7px;
+                    background: #EAF5EE;
+                    color: #2E7D46;
+                    border: 1px solid #BCE3C8;
+                    font-size: 12px;
+                }
+                QPushButton#tableActionApprove:hover {
+                    background: #D6EEDB;
+                    border-color: #2E7D46;
+                }
+                """,
+                lambda checked=False, target=item: self._approve_form(target),
             ),
             (
                 "❌",
                 "Recusar formulário",
-                lambda checked=False, target=item:
-                self._reject_form(target),
+                "tableActionReject",
+                """
+                QPushButton#tableActionReject {
+                    min-width: 28px;
+                    max-width: 30px;
+                    min-height: 28px;
+                    max-height: 30px;
+                    padding: 0px;
+                    border-radius: 7px;
+                    background: #FFF3EB;
+                    color: #C25E2E;
+                    border: 1px solid #FED7C2;
+                    font-size: 12px;
+                }
+                QPushButton#tableActionReject:hover {
+                    background: #FEE6D6;
+                    border-color: #C25E2E;
+                }
+                """,
+                lambda checked=False, target=item: self._reject_form(target),
+            ),
+            (
+                "🗑️",
+                "Excluir formulário e anexos do Drive (LGPD)",
+                "tableActionDelete",
+                """
+                QPushButton#tableActionDelete {
+                    min-width: 28px;
+                    max-width: 30px;
+                    min-height: 28px;
+                    max-height: 30px;
+                    padding: 0px;
+                    border-radius: 7px;
+                    background: #FBECE9;
+                    color: #B83B2B;
+                    border: 1px solid #F3CFC8;
+                    font-size: 13px;
+                }
+                QPushButton#tableActionDelete:hover {
+                    background: #F6DCD7;
+                    border-color: #B83B2B;
+                }
+                """,
+                lambda checked=False, target=item: self._delete_form(target),
             ),
         ]
 
-        for icon, tooltip, callback in actions:
+        for icon, tooltip, obj_name, stylesheet, callback in actions:
             button = QPushButton(icon)
-
             button.setToolTip(tooltip)
-            button.setObjectName("tableAction")
-
+            button.setObjectName(obj_name)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(stylesheet)
             button.clicked.connect(callback)
-
             layout.addWidget(button)
 
         return cell
@@ -632,6 +756,20 @@ class FormulariosPage(QWidget):
         self._add_vaccine_card_section(janela, layout, respostas, item)
 
         botoes = QHBoxLayout()
+
+        excluir_btn = QPushButton("🗑️ Excluir formulário e anexo (LGPD)")
+        excluir_btn.setMinimumHeight(38)
+        excluir_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        excluir_btn.setStyleSheet(
+            "QPushButton { background: #FBECE9; color: #B83B2B; border: 1px solid #F3CFC8; "
+            "border-radius: 10px; padding: 8px 14px; font-weight: 700; }"
+            "QPushButton:hover { background: #F6DCD7; border-color: #B83B2B; }"
+        )
+        excluir_btn.clicked.connect(
+            lambda checked=False, target=item, dlg=janela:
+            self._delete_form(target, parent_dialog=dlg)
+        )
+        botoes.addWidget(excluir_btn)
         botoes.addStretch()
 
         fechar = QPushButton("Fechar")
@@ -1720,7 +1858,24 @@ class FormulariosPage(QWidget):
         self.selected_status = target
         for value, button in self.status_buttons.items():
             button.setChecked(value == target)
+        self.current_page = 1
         self._filter()
+
+    def _on_search_changed(self):
+        self.current_page = 1
+        self._filter()
+
+    def _prev_page(self):
+        if self.current_page > 1:
+            self.current_page -= 1
+            self._filter()
+            self.table.scrollToTop()
+
+    def _next_page(self):
+        if self.current_page < self.total_pages:
+            self.current_page += 1
+            self._filter()
+            self.table.scrollToTop()
 
     def focar_formulario(self, item):
         if not isinstance(item, dict):
@@ -1733,6 +1888,7 @@ class FormulariosPage(QWidget):
             or ""
         ).strip()
         self.search.setText(termo)
+        self.current_page = 1
         self._filter()
         for row in range(self.table.rowCount()):
             if not self.table.isRowHidden(row):
@@ -1741,13 +1897,9 @@ class FormulariosPage(QWidget):
 
     def _filter(self):
         query = self.search.text().strip().lower()
-        visible_count = 0
+        filtrados = []
 
-        for row in range(self.table.rowCount()):
-            if row >= len(self.data):
-                break
-            
-            item = self.data[row]
+        for item in self.data:
             status = str(item.get("status", ""))
 
             # Filtro por status
@@ -1768,15 +1920,32 @@ class FormulariosPage(QWidget):
 
             match_query = not query or query in text_blob
 
-            should_show = match_status and match_query
-            self.table.setRowHidden(row, not should_show)
+            if match_status and match_query:
+                filtrados.append(item)
 
-            if should_show:
-                visible_count += 1
+        total_filtrados = len(filtrados)
+        self.total_pages = max(1, (total_filtrados + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.current_page = max(1, min(self.current_page, self.total_pages))
 
-        self.pagination.setText(
-            f"Mostrando {visible_count} de {len(self.data)} formulários"
-        )
+        inicio = (self.current_page - 1) * self.PAGE_SIZE
+        fim = min(inicio + self.PAGE_SIZE, total_filtrados)
+        pagina_itens = filtrados[inicio:fim]
+
+        self._populate_table_page(pagina_itens)
+
+        if total_filtrados == 0:
+            self.pagination.setText(
+                f"Mostrando 0 de {len(self.data)} formulários"
+            )
+        else:
+            self.pagination.setText(
+                f"Mostrando {inicio + 1}–{fim} de {total_filtrados} formulários"
+                + (f" (total: {len(self.data)})" if total_filtrados != len(self.data) else "")
+            )
+
+        self.page_info_label.setText(f"Página {self.current_page} de {self.total_pages}")
+        self.prev_page_btn.setEnabled(self.current_page > 1)
+        self.next_page_btn.setEnabled(self.current_page < self.total_pages)
 
     @staticmethod
     def _format_datetime(value):
@@ -1863,3 +2032,53 @@ class FormulariosPage(QWidget):
             "Status atualizado",
             f"O formulário foi {status_label} com sucesso.",
         )
+
+
+    def _delete_form(self, item, parent_dialog=None):
+        if not isinstance(item, dict):
+            return
+
+        interessado_id = item.get("id")
+        nome = str(item.get("nome") or "este adotante").strip()
+        protocolo = item.get("protocolo")
+        identificacao = f"{nome} (protocolo #{protocolo})" if protocolo else nome
+        parent_widget = parent_dialog or self
+
+        resposta = QMessageBox.question(
+            parent_widget,
+            "Confirmar exclusão de formulário e anexos (LGPD)",
+            (
+                f"Tem certeza que deseja excluir permanentemente o formulário de {identificacao}?\n\n"
+                "Esta ação atende à solicitação do titular (Direito ao Esquecimento - LGPD) "
+                "e removerá definitivamente:\n"
+                "• Os dados pessoais e respostas do formulário no banco de dados;\n"
+                "• Os metadados de auditoria LGPD;\n"
+                "• A foto do cartão de vacinação enviada para o Google Drive da ONG.\n\n"
+                "Esta operação não poderá ser desfeita."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if resposta != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            deletar_interessado(interessado_id, dados_interessado=item)
+        except Exception as error:
+            QMessageBox.critical(
+                parent_widget,
+                "Erro ao excluir formulário",
+                str(error),
+            )
+            return
+
+        if parent_dialog is not None:
+            parent_dialog.accept()
+
+        QMessageBox.information(
+            self,
+            "Formulário excluído (LGPD)",
+            f"O formulário e os anexos de {nome} foram removidos permanentemente do sistema e do Google Drive da ONG.",
+        )
+        self.load_data()

@@ -4,6 +4,15 @@ from uuid import uuid4
 
 from services.supabase_client import MOCK_MODE, supabase
 
+LIMITE_TENTATIVAS_LOGIN = 5
+MENSAGEM_CONTA_BLOQUEADA = (
+    "Conta bloqueada por segurança após 5 tentativas falhas consecutivas de login. "
+    "Entre em contato com os responsáveis pela TI/Gestão da ONG para averiguação e desbloqueio."
+)
+
+_tentativas_falhas_por_email: dict[str, int] = {}
+_contas_bloqueadas_por_email: set[str] = set()
+
 _mock_funcionarios = [
     {
         "id": "demo-admin-001",
@@ -14,6 +23,8 @@ _mock_funcionarios = [
         "ativo": True,
         "deve_redefinir_senha": True,
         "solicitou_redefinicao_senha": False,
+        "tentativas_falhas_login": 0,
+        "bloqueado_brute_force": False,
         "senha": None,
         "created_at": "2026-10-01T09:00:00+00:00",
     },
@@ -26,6 +37,8 @@ _mock_funcionarios = [
         "ativo": True,
         "deve_redefinir_senha": True,
         "solicitou_redefinicao_senha": False,
+        "tentativas_falhas_login": 0,
+        "bloqueado_brute_force": False,
         "senha": None,
         "created_at": "2026-10-03T10:30:00+00:00",
     },
@@ -38,24 +51,124 @@ _mock_funcionarios = [
         "ativo": False,
         "deve_redefinir_senha": False,
         "solicitou_redefinicao_senha": False,
+        "tentativas_falhas_login": 0,
+        "bloqueado_brute_force": False,
         "senha": "clara123",
         "created_at": "2026-10-06T14:15:00+00:00",
     },
 ]
 
 
+def _normalizar_email(email: str) -> str:
+    return (email or "").strip().casefold()
+
+
+def verificar_bloqueio_brute_force(email: str) -> None:
+    """Verifica se o e-mail já atingiu o limite de 5 tentativas falhas e levanta erro de bloqueio."""
+    email_norm = _normalizar_email(email)
+    if not email_norm:
+        return
+
+    if (
+        email_norm in _contas_bloqueadas_por_email
+        or _tentativas_falhas_por_email.get(email_norm, 0) >= LIMITE_TENTATIVAS_LOGIN
+    ):
+        raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
+
+    if MOCK_MODE:
+        for funcionario in _mock_funcionarios:
+            if _normalizar_email(funcionario.get("email", "")) == email_norm:
+                if funcionario.get("bloqueado_brute_force", False):
+                    raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
+
+
+def registrar_falha_login(email: str) -> dict:
+    """Incrementa o contador de tentativas falhas e bloqueia a conta após 5 erros consecutivos."""
+    email_limpo = (email or "").strip()
+    email_norm = _normalizar_email(email_limpo)
+    if not email_norm:
+        return {"tentativas": 0, "max_tentativas": LIMITE_TENTATIVAS_LOGIN, "bloqueado": False}
+
+    tentativas_locais = _tentativas_falhas_por_email.get(email_norm, 0) + 1
+    _tentativas_falhas_por_email[email_norm] = tentativas_locais
+    bloqueado = tentativas_locais >= LIMITE_TENTATIVAS_LOGIN
+
+    if MOCK_MODE:
+        for funcionario in _mock_funcionarios:
+            if _normalizar_email(funcionario.get("email", "")) == email_norm:
+                funcionario["tentativas_falhas_login"] = tentativas_locais
+                if bloqueado:
+                    funcionario["bloqueado_brute_force"] = True
+                    funcionario["ativo"] = False
+                    funcionario["solicitou_redefinicao_senha"] = False
+    else:
+        try:
+            resposta = _invocar_admin("register_failed_login", {"email": email_limpo})
+            if isinstance(resposta, dict):
+                tentativas_remotas = int(resposta.get("tentativas") or 0)
+                if tentativas_remotas > tentativas_locais:
+                    tentativas_locais = tentativas_remotas
+                    _tentativas_falhas_por_email[email_norm] = tentativas_locais
+                if resposta.get("bloqueado"):
+                    bloqueado = True
+        except Exception as error:
+            logging.debug(
+                "Controle de brute force registrado localmente para %s (Edge Function: %s)",
+                email_limpo,
+                error,
+            )
+
+    if bloqueado:
+        _contas_bloqueadas_por_email.add(email_norm)
+
+    return {
+        "tentativas": tentativas_locais,
+        "max_tentativas": LIMITE_TENTATIVAS_LOGIN,
+        "bloqueado": bloqueado,
+    }
+
+
+def limpar_falhas_login(email: str) -> None:
+    """Zera o contador de tentativas falhas após um login bem-sucedido ou desbloqueio pelo Admin."""
+    email_limpo = (email or "").strip()
+    email_norm = _normalizar_email(email_limpo)
+    if not email_norm:
+        return
+
+    tinha_falhas = (
+        email_norm in _tentativas_falhas_por_email
+        or email_norm in _contas_bloqueadas_por_email
+    )
+    _tentativas_falhas_por_email.pop(email_norm, None)
+    _contas_bloqueadas_por_email.discard(email_norm)
+
+    if MOCK_MODE:
+        for funcionario in _mock_funcionarios:
+            if _normalizar_email(funcionario.get("email", "")) == email_norm:
+                funcionario["tentativas_falhas_login"] = 0
+                funcionario["bloqueado_brute_force"] = False
+    elif tinha_falhas:
+        try:
+            _invocar_admin("clear_failed_login", {"email": email_limpo})
+        except Exception as error:
+            logging.debug("Não foi possível limpar falhas remotas de login: %s", error)
+
+
 def obter_funcionario_mock(email):
     """Busca funcionário mock cadastrado por e-mail."""
-    email_normalizado = (email or "").strip().casefold()
+    email_normalizado = _normalizar_email(email)
     for funcionario in _mock_funcionarios:
-        if funcionario.get("email", "").strip().casefold() == email_normalizado:
+        if _normalizar_email(funcionario.get("email", "")) == email_normalizado:
             return funcionario.copy()
     raise ValueError("E-mail não encontrado. Verifique se digitou corretamente.")
 
 
 def autenticar_funcionario_mock(email, senha):
-    """Valida e-mail, status ativo e senha exata do funcionário em modo de teste."""
+    """Valida e-mail, status ativo, proteção contra brute force e senha em modo de teste."""
+    verificar_bloqueio_brute_force(email)
     funcionario = obter_funcionario_mock(email)
+    if funcionario.get("bloqueado_brute_force", False):
+        raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
     if not funcionario.get("ativo", True):
         raise RuntimeError(
             "Sua conta está desativada. Entre em contato com a Administração da ONG."
@@ -65,7 +178,16 @@ def autenticar_funcionario_mock(email, senha):
             "É necessário redefinir sua senha antes de acessar o sistema."
         )
     if str(senha or "") != str(funcionario.get("senha")):
-        raise ValueError("E-mail ou senha inválidos.")
+        falha = registrar_falha_login(email)
+        if falha["bloqueado"]:
+            raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
+        restantes = falha["max_tentativas"] - falha["tentativas"]
+        raise ValueError(
+            f"E-mail ou senha inválidos. Tentativa {falha['tentativas']} de "
+            f"{falha['max_tentativas']} (restam {restantes} antes do bloqueio)."
+        )
+
+    limpar_falhas_login(email)
     return funcionario
 
 
@@ -76,8 +198,12 @@ def verificar_status_redefinicao(email):
         if not email_limpo:
             raise ValueError("Informe o seu e-mail para continuar.")
 
+        verificar_bloqueio_brute_force(email_limpo)
+
         if MOCK_MODE:
             funcionario = obter_funcionario_mock(email_limpo)
+            if funcionario.get("bloqueado_brute_force", False):
+                raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
             if not funcionario.get("ativo", True):
                 raise RuntimeError(
                     "Sua conta está desativada. Entre em contato com a Administração da ONG."
@@ -107,15 +233,23 @@ def solicitar_redefinicao_senha(email):
         if not email_limpo:
             raise ValueError("Não foi possível identificar o e-mail do usuário.")
 
+        verificar_bloqueio_brute_force(email_limpo)
+
         if MOCK_MODE:
-            email_normalizado = email_limpo.casefold()
+            email_normalizado = _normalizar_email(email_limpo)
             encontrados = [
                 f
                 for f in _mock_funcionarios
-                if f.get("email", "").strip().casefold() == email_normalizado
+                if _normalizar_email(f.get("email", "")) == email_normalizado
             ]
             if not encontrados:
                 raise ValueError("Funcionário não encontrado.")
+            if any(f.get("bloqueado_brute_force", False) for f in encontrados):
+                raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
+            if any(not f.get("ativo", True) for f in encontrados):
+                raise RuntimeError(
+                    "Sua conta está desativada. Entre em contato com a Administração da ONG."
+                )
             for funcionario in encontrados:
                 funcionario["solicitou_redefinicao_senha"] = True
             return {"id": encontrados[0]["id"], "solicitou_redefinicao_senha": True}
@@ -139,15 +273,19 @@ def redefinir_senha_autorizada(email, nova_senha):
         if not nova_senha or len(nova_senha) < 6:
             raise ValueError("A nova senha deve ter pelo menos 6 caracteres.")
 
+        verificar_bloqueio_brute_force(email_limpo)
+
         if MOCK_MODE:
-            email_normalizado = email_limpo.casefold()
+            email_normalizado = _normalizar_email(email_limpo)
             encontrados = [
                 f
                 for f in _mock_funcionarios
-                if f.get("email", "").strip().casefold() == email_normalizado
+                if _normalizar_email(f.get("email", "")) == email_normalizado
             ]
             if not encontrados:
                 raise ValueError("Funcionário não encontrado.")
+            if any(f.get("bloqueado_brute_force", False) for f in encontrados):
+                raise RuntimeError(MENSAGEM_CONTA_BLOQUEADA)
             if any(not f.get("ativo", True) for f in encontrados):
                 raise RuntimeError(
                     "Sua conta está desativada. Entre em contato com a Administração da ONG."
@@ -161,12 +299,17 @@ def redefinir_senha_autorizada(email, nova_senha):
                 funcionario["senha"] = nova_senha
                 funcionario["deve_redefinir_senha"] = False
                 funcionario["solicitou_redefinicao_senha"] = False
+                funcionario["tentativas_falhas_login"] = 0
+                funcionario["bloqueado_brute_force"] = False
+            limpar_falhas_login(email_limpo)
             return {"id": encontrados[0]["id"]}
 
-        return _invocar_admin(
+        resultado = _invocar_admin(
             "reset_password",
             {"email": email_limpo, "new_password": nova_senha},
         )
+        limpar_falhas_login(email_limpo)
+        return resultado
     except (ValueError, RuntimeError):
         raise
     except Exception as error:
@@ -194,10 +337,10 @@ def salvar_funcionario(dados, funcionario_id=None):
             payload["id"] = funcionario_id
 
         if MOCK_MODE:
-            email_novo = str(dados.get("email") or "").strip().casefold()
+            email_novo = _normalizar_email(str(dados.get("email") or ""))
             for existente in _mock_funcionarios:
                 if (
-                    existente.get("email", "").strip().casefold() == email_novo
+                    _normalizar_email(existente.get("email", "")) == email_novo
                     and existente["id"] != funcionario_id
                 ):
                     raise ValueError("Já existe um funcionário cadastrado com este e-mail.")
@@ -218,6 +361,8 @@ def salvar_funcionario(dados, funcionario_id=None):
                     "ativo": True,
                     "deve_redefinir_senha": True,
                     "solicitou_redefinicao_senha": False,
+                    "tentativas_falhas_login": 0,
+                    "bloqueado_brute_force": False,
                     "senha": None,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                 }
@@ -237,13 +382,16 @@ def autorizar_redefinicao_senha(funcionario_id):
             alvo = next((f for f in _mock_funcionarios if f["id"] == funcionario_id), None)
             if not alvo:
                 raise ValueError("Funcionário não encontrado.")
-            email_alvo = alvo.get("email", "").strip().casefold()
+            email_alvo = _normalizar_email(alvo.get("email", ""))
             for funcionario in _mock_funcionarios:
                 if (
                     funcionario["id"] == funcionario_id
-                    or funcionario.get("email", "").strip().casefold() == email_alvo
+                    or _normalizar_email(funcionario.get("email", "")) == email_alvo
                 ):
                     funcionario["deve_redefinir_senha"] = True
+                    funcionario["tentativas_falhas_login"] = 0
+                    funcionario["bloqueado_brute_force"] = False
+            limpar_falhas_login(email_alvo)
             return
 
         _invocar_admin("authorize_reset", {"id": funcionario_id})
@@ -261,10 +409,10 @@ def atualizar_proprio_perfil(nome, email, usuario_id=None):
             raise ValueError("Informe um nome e um e-mail válidos.")
 
         if MOCK_MODE:
-            email_normalizado = email_limpo.casefold()
+            email_normalizado = _normalizar_email(email_limpo)
             for existente in _mock_funcionarios:
                 if (
-                    existente.get("email", "").strip().casefold() == email_normalizado
+                    _normalizar_email(existente.get("email", "")) == email_normalizado
                     and existente["id"] != usuario_id
                 ):
                     raise ValueError("Já existe um funcionário cadastrado com este e-mail.")
@@ -311,6 +459,12 @@ def alterar_status_funcionario(funcionario_id, ativo):
                     funcionario["ativo"] = novo_status
                     if not novo_status:
                         funcionario["solicitou_redefinicao_senha"] = False
+                    else:
+                        # Desbloqueio manual pelo Admin: zera falhas de brute force e solicita troca imediata de senha
+                        funcionario["tentativas_falhas_login"] = 0
+                        funcionario["bloqueado_brute_force"] = False
+                        funcionario["deve_redefinir_senha"] = True
+                        limpar_falhas_login(funcionario.get("email", ""))
                     return
             raise ValueError("Funcionário não encontrado.")
 
@@ -383,5 +537,3 @@ def _invocar_admin(action, payload=None):
     if isinstance(dados, dict) and "data" in dados:
         return dados["data"]
     return dados
-
-
