@@ -13,12 +13,14 @@ def resource_path(filename: str) -> Path:
 
 
 def load_logo_pixmap(size: QSize) -> QPixmap:
-    path = resource_path("abrace-ong.png")
-    pixmap = QPixmap(str(path))
-    if pixmap.isNull():
-        raise FileNotFoundError(f"Não foi possível carregar o logotipo: {path}")
-    return pixmap.scaled(
-        size,
-        Qt.AspectRatioMode.KeepAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    )
+    for filename in ("meadotapet-logo.png", "meadotapet.ico", "abrace-ong.png"):
+        path = resource_path(filename)
+        if path.is_file():
+            pixmap = QPixmap(str(path))
+            if not pixmap.isNull():
+                return pixmap.scaled(
+                    size,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+    raise FileNotFoundError("Não foi possível carregar o logotipo do MeAdotaPet.")

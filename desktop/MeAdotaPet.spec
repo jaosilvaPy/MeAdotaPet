@@ -8,6 +8,8 @@ a = Analysis(
     pathex=[str(base_dir)],
     binaries=[],
     datas=[
+        (str(base_dir / "meadotapet-logo.png"), "."),
+        (str(base_dir / "meadotapet.ico"), "."),
         (str(base_dir / "abrace-ong.png"), "."),
         # Mapa ONG -> banco Supabase (multi-database). Um config/ongs_config.json
         # ao lado do .exe tem prioridade sobre esta cópia empacotada.
@@ -31,6 +33,7 @@ exe = EXE(
     a.datas,
     [],
     name="MeAdotaPet",
+    icon=str(base_dir / "meadotapet.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

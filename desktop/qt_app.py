@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
     QWidgetAction,
 )
-from app_resources import load_logo_pixmap
+from app_resources import load_logo_pixmap, resource_path
 from screens.formularios import FormulariosPage
 from screens.home import DashboardHome
 from screens.adotantes import AdotantesPage
@@ -1707,6 +1707,10 @@ class MainWindow(QMainWindow):
 
 def run():
     app = QApplication.instance() or QApplication(sys.argv)
+
+    ico_path = resource_path("meadotapet.ico")
+    if ico_path.is_file():
+        app.setWindowIcon(QIcon(str(ico_path)))
 
     base_font = QFont("Segoe UI", 10)
     base_font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)

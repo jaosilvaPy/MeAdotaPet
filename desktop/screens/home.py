@@ -97,8 +97,11 @@ class DashboardHome(QWidget):
     def _render_kpis(self):
         while self.kpis.count():
             item = self.kpis.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            widget = item.widget() if item else None
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
 
         agora = datetime.now(timezone.utc)
         sete_dias_atras = agora - timedelta(days=7)
@@ -705,6 +708,8 @@ class DashboardHome(QWidget):
             item_layout = self.cards_layout.takeAt(i)
             widget = item_layout.widget() if item_layout else None
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
         self.cards_refs = []
 
