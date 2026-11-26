@@ -1532,11 +1532,14 @@ class MainWindow(QMainWindow):
             nome = str(interessado.get("nome") or "").strip()
             email = str(interessado.get("email") or "").strip()
             protocolo = str(interessado.get("protocolo") or "").strip()
+            animal_interesse = str(interessado.get("animal_interesse") or "").strip()
+            animal_detalhes = str(interessado.get("animal_detalhes") or "").strip()
             status_raw = str(interessado.get("status") or "em_analise").replace("_", " ").title()
 
             nome_norm = self._normalizar_busca(nome)
             email_norm = self._normalizar_busca(email)
             proto_norm = self._normalizar_busca(protocolo).lstrip("#")
+            animal_norm = self._normalizar_busca(f"{animal_interesse} {animal_detalhes}")
 
             if protocolo and query_norm in proto_norm:
                 prioridade = 0 if proto_norm.startswith(query_norm) else 1
@@ -1575,6 +1578,19 @@ class MainWindow(QMainWindow):
                             "label": f"Formulário · Protocolo #{protocolo} · {nome or 'Adotante sem nome'}",
                         }
                     )
+            elif query_norm in animal_norm:
+                prioridade = 1 if self._normalizar_busca(animal_interesse).startswith(query_norm) else 3
+                pet_label = animal_interesse or animal_detalhes or "Pet"
+                results.append(
+                    {
+                        "priority": prioridade,
+                        "page": "formularios",
+                        "record": interessado,
+                        "title": f"Formulário #{protocolo or '-'} — {nome or 'Adotante'}",
+                        "subtitle": f"Interesse em: {pet_label} · {status_raw}",
+                        "label": f"Formulário · Pet {pet_label} · {nome or 'Adotante sem nome'}",
+                    }
+                )
 
         results.sort(key=lambda r: r.get("priority", 5))
         return results

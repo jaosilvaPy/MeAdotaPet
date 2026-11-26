@@ -15,6 +15,7 @@ _mock_db = copy.deepcopy(MOCK_INTERESSADOS)
 for _index, _interessado in enumerate(_mock_db, start=1):
     _interessado.setdefault("id", str(_index))
     _interessado.setdefault("protocolo", f"2026{_index:03d}")
+    _interessado.setdefault("telefone", f"(85) 98888-{1000 + _index:04d}")
 
 _CAMPOS_EDITAVEIS = {
     "nome",

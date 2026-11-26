@@ -256,6 +256,7 @@ class DashboardHome(QWidget):
             ("baixo", "🟢 Baixo (Compativel)"),
             ("medio", "🟡 Medio"),
             ("alto", "🔴 Alto"),
+            ("sem_ia", "⚪ Sem IA"),
         ]
 
         for value, label in risk_options:
@@ -449,26 +450,26 @@ class DashboardHome(QWidget):
         raw_score = item.get("nivel_risco_ia_score")
         if raw_score is None:
             has_score = False
-            score = 50
-            bg_color = "#E0E7FF"
-            text_color = "#3730A3"
-            bar_color = "#6366F1"
-            status_text = "🐾 EM ANÁLISE"
-            score_text = "Pendente"
+            score = 0
+            bg_color = "#F3F4F6"
+            text_color = "#4B5563"
+            bar_color = "#9CA3AF"
+            status_text = "⚪ SEM IA"
+            score_text = "Sem avaliação"
         else:
             try:
                 score = int(raw_score)
                 has_score = True
             except (ValueError, TypeError):
                 has_score = False
-                score = 50
+                score = 0
 
             if not has_score:
-                bg_color = "#E0E7FF"
-                text_color = "#3730A3"
-                bar_color = "#6366F1"
-                status_text = "🐾 EM ANÁLISE"
-                score_text = "Pendente"
+                bg_color = "#F3F4F6"
+                text_color = "#4B5563"
+                bar_color = "#9CA3AF"
+                status_text = "⚪ SEM IA"
+                score_text = "Sem avaliação"
             elif score <= 30:
                 bg_color = "#FECACA"
                 text_color = "#B91C1C"
@@ -629,10 +630,14 @@ class DashboardHome(QWidget):
             btn = QPushButton(icon)
             btn.setFixedSize(40, 40)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            if icon == "💬":
+            if icon == "👁️":
+                btn.setToolTip("Ver parecer de triagem da IA")
+            elif icon == "💬":
                 btn.setToolTip("Abrir conversa no WhatsApp Web")
             elif icon == "✏️":
                 btn.setToolTip("Editar ficha do adotante")
+            elif icon == "📅":
+                btn.setToolTip("Agendar entrevista de adoção")
             btn.setStyleSheet(f"""
                 QPushButton {{
                     background: {bg}; 
@@ -726,8 +731,10 @@ class DashboardHome(QWidget):
 
             if self.selected_risk == "todos":
                 risk_match = True
+            elif self.selected_risk == "sem_ia":
+                risk_match = score is None
             elif score is None:
-                risk_match = (self.selected_risk == "medio")
+                risk_match = False
             elif self.selected_risk == "baixo":
                 risk_match = score > 70
             elif self.selected_risk == "medio":

@@ -20,11 +20,11 @@ from dotenv import load_dotenv
 
 
 def _carregar_env():
-    """Carrega o arquivo `.env` de localizações conhecidas do projeto.
+    """Carrega o arquivo `.env` de localizações conhecidas do projeto e do executável PyInstaller.
 
     Precedência: variáveis já existentes no ambiente > arquivos `.env`,
-    na ordem: diretório de trabalho, `desktop/.env`, `.env` na raiz.
-    Assim o app funciona se executado de `desktop/` ou da raiz do repositório.
+    na ordem: pasta do executável, pacote interno PyInstaller (`_MEIPASS`),
+    diretório de trabalho, `desktop/.env`, `.env` na raiz.
     """
     raiz_services = Path(__file__).resolve().parent  # desktop/services/
     candidatos = [
@@ -32,6 +32,12 @@ def _carregar_env():
         raiz_services.parent / ".env",        # desktop/.env
         raiz_services.parent.parent / ".env",  # raiz do repositório
     ]
+    if getattr(sys, "frozen", False):
+        candidatos.insert(0, Path(sys.executable).resolve().parent / ".env")
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidatos.insert(1, Path(meipass) / ".env")
+
     for caminho in candidatos:
         if caminho.is_file():
             load_dotenv(caminho, override=False)

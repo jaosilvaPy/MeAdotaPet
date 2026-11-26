@@ -106,7 +106,7 @@ class FormulariosPage(QWidget):
 
         self.kpi_aprovados = self._create_kpi(
             "Aprovados",
-            "2",
+            "0",
             "Formulários aprovados",
         )
 

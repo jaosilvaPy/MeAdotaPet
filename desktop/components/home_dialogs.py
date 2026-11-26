@@ -1,6 +1,7 @@
+from html import escape as html_escape
 from urllib.parse import urlencode
 
-from PySide6.QtCore import Qt, QDate, QTime
+from PySide6.QtCore import Qt, QDate, QDateTime, QTime
 from PySide6.QtGui import QTextCharFormat, QColor, QFont
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QVBoxLayout,
@@ -163,7 +164,7 @@ def show_view_record_dialog(parent, item):
     except (ValueError, TypeError):
         score = None
 
-    nivel = item.get("nivel_risco_ia") or ("Pendente" if score is None else "Médio")
+    nivel = item.get("nivel_risco_ia") or ("Sem IA" if score is None else "Médio")
 
     pet_nome, pet_detalhe, _ = resolver_dados_animal(item)
 
@@ -176,9 +177,9 @@ def show_view_record_dialog(parent, item):
             analise_ia = None
     if not isinstance(analise_ia, dict):
         analise_ia = {
-            "resumo": "Análise pendente. A Inteligência Artificial ainda não gerou o parecer para as respostas deste formulário.",
-            "pontos_positivos": ["Aguardando processamento da IA..."],
-            "pontos_negativos": ["Aguardando processamento da IA..."]
+            "resumo": "Cadastro realizado sem análise automática da Inteligência Artificial (Sem IA).",
+            "pontos_positivos": ["Sem avaliação automática da IA."],
+            "pontos_negativos": ["Requer triagem manual pela equipe."]
         }
 
     pontos_positivos = analise_ia.get("pontos_positivos") or []
@@ -189,8 +190,8 @@ def show_view_record_dialog(parent, item):
         pontos_negativos = [pontos_negativos]
 
     if score is None:
-        cor_score = "#6E7B73"
-        score_display = f"Pendente - Risco {nivel}"
+        cor_score = "#4B5563"
+        score_display = "⚪ Sem IA"
     elif score <= 30:
         cor_score = "#B83B2B"
         score_display = f"{score}/100 - Risco {nivel}"
@@ -220,29 +221,35 @@ def show_view_record_dialog(parent, item):
         """
     )
 
-    html.append(f"<div class='titulo'>Parecer da IA: {item.get('nome', 'Não informado')}</div>")
-    html.append(f"<div class='subtitulo'><b>Animal de interesse:</b> {pet_nome} &nbsp;|&nbsp; <b>Detalhes:</b> {pet_detalhe}</div>")
+    nome_esc = html_escape(str(item.get("nome", "Não informado")))
+    pet_nome_esc = html_escape(str(pet_nome))
+    pet_detalhe_esc = html_escape(str(pet_detalhe))
+    score_display_esc = html_escape(str(score_display))
+    resumo_esc = html_escape(str(analise_ia.get("resumo", ""))).replace("\n", "<br>")
+
+    html.append(f"<div class='titulo'>Parecer da IA: {nome_esc}</div>")
+    html.append(f"<div class='subtitulo'><b>Animal de interesse:</b> {pet_nome_esc} &nbsp;|&nbsp; <b>Detalhes:</b> {pet_detalhe_esc}</div>")
 
     html.append(
         f"<div class='card-score'>"
         f"  <div style='color: #6E7B73; font-size: 13px; font-weight: bold; text-transform: uppercase;'>Nível de Risco Identificado</div>"
-        f"  <div class='score-text' style='color: {cor_score};'>{score_display}</div>"
+        f"  <div class='score-text' style='color: {cor_score};'>{score_display_esc}</div>"
         f"</div>"
     )
 
     html.append("<div class='secao-titulo'>📋 Resumo da Avaliação</div>")
-    html.append(f"<div class='texto-resumo'>{analise_ia.get('resumo', '')}</div>")
+    html.append(f"<div class='texto-resumo'>{resumo_esc}</div>")
 
     html.append("<div class='secao-titulo' style='color: #2F5D50;'>✔️ Pontos Positivos (Prós)</div>")
     html.append("<ul class='positivo'>")
     for ponto in pontos_positivos:
-        html.append(f"<li>{ponto}</li>")
+        html.append(f"<li>{html_escape(str(ponto))}</li>")
     html.append("</ul>")
 
     html.append("<div class='secao-titulo' style='color: #B83B2B;'>⚠️ Pontos de Atenção (Riscos)</div>")
     html.append("<ul class='negativo'>")
     for ponto in pontos_negativos:
-        html.append(f"<li>{ponto}</li>")
+        html.append(f"<li>{html_escape(str(ponto))}</li>")
     html.append("</ul>")
 
     navegador.setHtml("".join(html))
@@ -421,10 +428,15 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
             hora_selecionada = time_edit.time().toString("HH:mm")
 
             numero_cliente = get_applicant_phone(item)
-            pet = item.get("animal_interesse", "o animal escolhido")
+            pet_nome, pet_detalhe, _ = resolver_dados_animal(item)
+            trecho_pet = (
+                f"para adoção de {pet_nome}"
+                if pet_nome and pet_nome != "Sem preferência"
+                else "de adoção"
+            )
             mensagem = (
                 f"Olá, {item.get('nome', 'tudo bem')}! A ONG Abrace aprovou a sua "
-                f"fase inicial e sua entrevista para adoção de {pet} foi agendada "
+                f"fase inicial e sua entrevista {trecho_pet} foi agendada "
                 f"para o dia {data_selecionada} às {hora_selecionada}. "
                 "Por favor, confirme sua disponibilidade."
             )
@@ -473,25 +485,29 @@ def show_schedule_interview_dialog(parent, item, on_success_callback=None):
             )
             
             if resposta_calendar == QMessageBox.StandardButton.Yes:
-                # O Google exige o formato YYYYMMDDTHHmmSS
-                data_google = calendar.selectedDate().toString("yyyyMMdd")
-                hora_inicio = time_edit.time().toString("HHmm00")
-                
-                # Adiciona 1 hora automaticamente para a duração da entrevista
-                hora_fim = time_edit.time().addSecs(3600).toString("HHmm00")
-                
+                # O Google exige o formato YYYYMMDDTHHmmSS (com avanço seguro caso passe da meia-noite)
+                inicio_dt = QDateTime(calendar.selectedDate(), time_edit.time())
+                fim_dt = inicio_dt.addSecs(3600)
+                inicio_str = inicio_dt.toString("yyyyMMdd'T'HHmm00")
+                fim_str = fim_dt.toString("yyyyMMdd'T'HHmm00")
+
+                pet_resumo = (
+                    f"{pet_nome} ({pet_detalhe})"
+                    if pet_detalhe and pet_detalhe != "-"
+                    else pet_nome
+                )
                 titulo = f"Entrevista de Adoção: {item.get('nome')}"
                 descricao = (
                     "Entrevista presencial/online de triagem.\n"
-                    f"Pet de interesse: {pet}\n"
+                    f"Pet de interesse: {pet_resumo}\n"
                     f"Contato: {numero_cliente}"
                 )
-                
+
                 params = {
                     "action": "TEMPLATE",
                     "text": titulo,
                     "details": descricao,
-                    "dates": f"{data_google}T{hora_inicio}/{data_google}T{hora_fim}"
+                    "dates": f"{inicio_str}/{fim_str}"
                 }
                 
                 # Monta a URL e abre no navegador padrão do PC
