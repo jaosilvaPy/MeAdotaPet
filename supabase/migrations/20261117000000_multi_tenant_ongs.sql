@@ -53,8 +53,7 @@ ALTER TABLE public.lgpd_metadados
     ADD COLUMN IF NOT EXISTS ong_id UUID REFERENCES public.ongs(id) ON DELETE RESTRICT,
     ADD COLUMN IF NOT EXISTS ong_slug TEXT;
 
--- Todos os dados existentes (incluindo Amanda 985a6bfb-... e João ee795618-...)
--- pertencem à ONG Abrace.
+-- Todos os dados existentes pertencem à ONG Abrace.
 DO $$
 DECLARE
     v_abrace UUID;

@@ -91,11 +91,13 @@ const PERGUNTA_ONG_PADRAO = 'ONG de destino';
 // propriedades; outras ONGs podem ser incluídas/sobrescritas pela propriedade
 // ONGS_SUPABASE (JSON: {"slug": {"nome": "...", "url": "...", "anonKey": "..."}}).
 const ONGS_SUPABASE_PADRAO = {
-  'bola-de-pelo': {
-    nome: 'Bola de Pelo Fortaleza',
-    url: 'https://wtadzslcgppoyitwqmcz.supabase.co',
-    anonKey: 'sb_publishable_y11gc8EGPH1DhJqQU02Sjg_BYp6JECM'
-  }
+  // Configure a URL e a chave pública (anon/publishable) via Propriedades do Script (ONGS_SUPABASE)
+  // Exemplo:
+  // 'bola-de-pelo': {
+  //   nome: 'Bola de Pelo Fortaleza',
+  //   url: 'https://SEU_PROJETO_BOLA_DE_PELO.supabase.co',
+  //   anonKey: 'SUA_ANON_KEY_BOLA_DE_PELO'
+  // }
 };
 
 function obterOngsSupabase() {

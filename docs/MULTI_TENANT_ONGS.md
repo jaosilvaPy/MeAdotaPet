@@ -8,9 +8,9 @@ O MeAdotaPet atende várias ONGs no **mesmo** projeto Supabase. Cada ONG só enx
 >
 > | ONG (`public.ongs`) | Slug | E-mail do admin | Senha provisória |
 > |---|---|---|---|
-> | ONG Parceira 02 (Provisória) | `ong-02` | `admin.ong02@meadotapet.local` | `TrocarSenha@2026!` |
-> | ONG Parceira 03 (Provisória) | `ong-03` | `admin.ong03@meadotapet.local` | `TrocarSenha@2026!` |
-> | ONG Parceira 04 (Provisória) | `ong-04` | `admin.ong04@meadotapet.local` | `TrocarSenha@2026!` |
+> | ONG Parceira 02 (Provisória) | `ong-02` | `admin.ong02@meadotapet.local` | `<SENHA_PROVISORIA_DEFINIDA_NO_PAINEL>` |
+> | ONG Parceira 03 (Provisória) | `ong-03` | `admin.ong03@meadotapet.local` | `<SENHA_PROVISORIA_DEFINIDA_NO_PAINEL>` |
+> | ONG Parceira 04 (Provisória) | `ong-04` | `admin.ong04@meadotapet.local` | `<SENHA_PROVISORIA_DEFINIDA_NO_PAINEL>` |
 >
 > **Antes do uso oficial, cada ONG parceira deve:**
 > 1. **Atualizar o nome e o slug** da ONG na tabela `public.ongs` (SQL Editor ou Table Editor do Supabase). O novo slug é propagado automaticamente para todas as tabelas.
@@ -42,7 +42,7 @@ As tabelas `usuarios_ong`, `animais`, `interessados` e `lgpd_metadados` ganharam
 - **`ong_id`** (`uuid`, `NOT NULL`, FK → `ongs.id`, `ON DELETE RESTRICT`): a **fonte da verdade**. É a coluna que o RLS usa.
 - **`ong_slug`** (`text`, `NOT NULL`): uma cópia legível, útil para filtros, relatórios e depuração. **Nunca é confiada para segurança.** O trigger sempre a recalcula a partir de `ong_id`.
 
-As duas colunas têm índice. Todos os dados que já existiam (inclusive as contas da Amanda e do João) foram migrados para a ONG `abrace`.
+As duas colunas têm índice. Todos os dados que já existiam (incluindo as contas iniciais da equipe) foram migrados para a ONG `abrace`.
 
 ### Trigger `public.sync_ong_slug()`
 
@@ -106,17 +106,17 @@ Os testes usaram registros marcados `TESTE-ISOLAMENTO`, apagados depois:
   - O animal da Abrace não aparece nem pelo `id`.
   - `INSERT` com `ong_id` da Abrace → `403 / 42501`.
   - `UPDATE` e `DELETE` em registros da Abrace afetam 0 linhas.
-  - Não consegue desativar a Amanda.
+  - Não consegue desativar administradores da Abrace.
 - **Edge Functions como `admin.ong02`:**
   - `admin-funcionarios list` retorna só a equipe da ong-02.
-  - `set_active` e `delete` na Amanda → `404`.
+  - `set_active` e `delete` em usuário da Abrace → `404`.
   - `cadastrar-usuario` com `ong_id` da Abrace no corpo cria o usuário na `ong-02`.
 - **`anon`:**
   - Insere `interessados` com `ong_slug`.
   - O envio legado sem ONG cai em `abrace`.
   - Slug inexistente é rejeitado.
   - Não lê nenhuma tabela.
-- **Controle positivo:** com a sessão da Amanda e do João (JWT simulado), `meu_ong_id() = abrace`. Eles veem os registros da Abrace e nenhum da ong-02.
+- **Controle positivo:** com a sessão dos administradores da Abrace (JWT simulado), `meu_ong_id() = abrace`. Eles veem os registros da Abrace e nenhum da ong-02.
 
 ## Pendências conhecidas
 

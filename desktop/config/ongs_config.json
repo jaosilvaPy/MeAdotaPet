@@ -6,7 +6,7 @@
       "slug": "abrace",
       "nome": "ABRACE",
       "marca": "Abrace",
-      "project_ref": "vvjposuzyezgvpaklnyb",
+      "project_ref": "${SUPABASE_PROJECT_REF}",
       "supabase_url": "${SUPABASE_URL}",
       "supabase_anon_key": "${SUPABASE_ANON_KEY}"
     },
@@ -14,9 +14,9 @@
       "slug": "bola-de-pelo",
       "nome": "Bola de Pelo Fortaleza",
       "marca": "Bola de Pelo",
-      "project_ref": "wtadzslcgppoyitwqmcz",
-      "supabase_url": "https://wtadzslcgppoyitwqmcz.supabase.co",
-      "supabase_anon_key": "sb_publishable_y11gc8EGPH1DhJqQU02Sjg_BYp6JECM"
+      "project_ref": "${BOLA_DE_PELO_PROJECT_REF}",
+      "supabase_url": "${BOLA_DE_PELO_SUPABASE_URL}",
+      "supabase_anon_key": "${BOLA_DE_PELO_SUPABASE_ANON_KEY}"
     }
   ]
 }

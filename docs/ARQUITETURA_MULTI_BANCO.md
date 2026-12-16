@@ -4,8 +4,8 @@ Cada ONG tem o **próprio projeto Supabase**: banco, Auth, Storage e Edge Functi
 
 | ONG | Slug | Projeto Supabase | URL |
 |---|---|---|---|
-| ABRACE | `abrace` | `vvjposuzyezgvpaklnyb` (MeAdotaPets_ABRACE) | lida do `.env` (`SUPABASE_URL`) |
-| Bola de Pelo Fortaleza | `bola-de-pelo` | `wtadzslcgppoyitwqmcz` (MeAdotaPets_BOLADEPELOFORTALEZA) | `https://wtadzslcgppoyitwqmcz.supabase.co` |
+| ABRACE | `abrace` | `<PROJECT_REF_ABRACE>` (MeAdotaPets_ABRACE) | lida do `.env` (`SUPABASE_URL`) |
+| Bola de Pelo Fortaleza | `bola-de-pelo` | `<PROJECT_REF_BOLA_DE_PELO>` (MeAdotaPets_BOLADEPELOFORTALEZA) | lida do `.env` (`BOLA_DE_PELO_SUPABASE_URL`) |
 
 Os dados de uma ONG nunca passam pelo banco da outra. Isso vale para adotantes (LGPD), equipe, animais e fotos.
 
@@ -29,7 +29,7 @@ O Google Forms não repassa parâmetros da URL para o gatilho de envio. Por isso
 
 1. O link divulgado é o do **Web App** do Apps Script: `<URL do Web App>/exec?ong=bola-de-pelo`, ou `?ong=abrace`.
 2. O `doGet` valida o parâmetro e redireciona para o formulário com a pergunta **"ONG de destino"** já preenchida. Sem parâmetro, ou com um valor desconhecido, ele usa `abrace`.
-3. No envio, `obterDestinoOng()` lê essa resposta e escolhe a URL e a chave pública do banco certo. As submissões da Bola de Pelo vão **exclusivamente** para `wtadzslcgppoyitwqmcz`.
+3. No envio, `obterDestinoOng()` lê essa resposta e escolhe a URL e a chave pública do banco certo. As submissões da Bola de Pelo vão **exclusivamente** para o projeto configurado da ONG.
 4. A ONG faz parte das respostas, então a fila anti-pico da IA preserva o destino mesmo quando o envio é processado minutos depois.
 
 Configuração no Apps Script: veja [`forms_integration/README.md`](../forms_integration/README.md#multi-database-roteamento-por-ong).
@@ -46,7 +46,7 @@ Configuração no Apps Script: veja [`forms_integration/README.md`](../forms_int
 | Campo | Valor |
 |---|---|
 | E-mail | `usuario.teste.bolapelo@exemplo.com` (confirmado) |
-| UUID (`auth.users` = `usuarios_ong`) | `07d8b698-9621-4c99-91a5-d397f2d5aca2` |
+| UUID (`auth.users` = `usuarios_ong`) | `<UUID_ADMIN_INICIAL>` |
 | Nome | `Administrador Bola de Pelo` |
 | Papel | `admin` (`ativo = true`) |
 | Senha | provisória, combinada com a equipe fora do repositório |

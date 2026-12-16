@@ -78,7 +78,7 @@ Cada ONG tem o próprio projeto Supabase (veja [docs/ARQUITETURA_MULTI_BANCO.md]
 | Link divulgado | Banco de destino |
 |---|---|
 | `<URL do Web App>/exec?ong=abrace` ou sem `?ong=` | ABRACE (`SUPABASE_URL` / `SUPABASE_ANON_KEY`) |
-| `<URL do Web App>/exec?ong=bola-de-pelo` | Bola de Pelo Fortaleza (`wtadzslcgppoyitwqmcz`) |
+| `<URL do Web App>/exec?ong=bola-de-pelo` | Bola de Pelo Fortaleza (`ONGS_SUPABASE` / `<PROJECT_REF_BOLA_DE_PELO>`) |
 
 O Google Forms não repassa parâmetros da URL para o gatilho de envio. Por isso, o link do Web App redireciona para o formulário com a pergunta **"ONG de destino"** já preenchida, e o gatilho lê essa resposta.
 
@@ -86,7 +86,7 @@ O Google Forms não repassa parâmetros da URL para o gatilho de envio. Por isso
 1. **Pergunta no formulário:** crie uma pergunta de **resposta curta** chamada exatamente `ONG de destino`. O título pode ser outro se você definir a propriedade `PERGUNTA_ONG`. Deixe-a no fim do formulário, com uma descrição como "preenchido automaticamente, não altere". Ela aceita o slug (`bola-de-pelo`) ou o nome (`Bola de Pelo Fortaleza`). Um valor desconhecido cai na ONG padrão.
 2. **ID da pergunta:** no formulário, abra **⋮ → Gerar link pré-preenchido**, preencha a pergunta com `abrace` e copie o link. O trecho `entry.NNNNNNNNN=abrace` contém o ID. Salve `entry.NNNNNNNNN` na propriedade `FORM_ENTRY_ONG`.
 3. **Web App:** em **Implantar → Gerenciar implantações**, edite a implantação do Web App, que já é usada para a exclusão de arquivos do Drive, e publique uma **nova versão** para ativar o `doGet`. Use **Executar como: eu** e **Quem pode acessar: qualquer pessoa**.
-4. **Bancos das ONGs:** a Bola de Pelo Fortaleza já vem configurada no código (`ONGS_SUPABASE_PADRAO`, só com a chave pública). Para outras ONGs, ou para sobrescrever valores, use a propriedade `ONGS_SUPABASE` em JSON:
+4. **Bancos das ONGs:** configure cada ONG adicional usando a propriedade `ONGS_SUPABASE` em JSON (ou variáveis equivalentes, usando apenas a chave pública):
    ```json
    {"nova-ong": {"nome": "Nova ONG", "url": "https://<ref>.supabase.co", "anonKey": "sb_publishable_..."}}
    ```
